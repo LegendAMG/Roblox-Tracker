@@ -1633,6 +1633,146 @@ function together(key, make) {
   return p;
 }
 
+// ---------- éditeur d'avatar (notre page /my/avatar) : lectures, puis changements seulement sur tes clics ----------
+const AV = "https://avatar.roblox.com";
+const AV_LAYERED = new Set([64, 65, 66, 67, 68, 69, 70, 71, 72, 76, 77]); // vêtements 3D : Roblox veut un ordre de superposition
+const AV_STACK = new Set([8, 41, 42, 43, 44, 45, 46, 47, 64, 65, 66, 67, 68, 69, 72]); // plusieurs à la fois ; les autres se remplacent
+const avGroup = (t) => (t === 79 ? 17 : t);
+const avSlim = (a) => (a.meta ? { id: a.id, meta: a.meta } : { id: a.id });
+const avPost = (path, body, method) => api(AV + path, { method: method || "POST", body: JSON.stringify(body || {}) });
+const avRead = async () => (await api(AV + "/v4/avatar?" + [0, 1, 2, 3, 4, 5].map((i) => "selectionTypes=" + i).join("&"))).avatarModel;
+const avRulesCache = new Map();
+const avRules = () => cached(avRulesCache, "r", 3600000, () => api(AV + "/v1/avatar-rules"));
+const avHex = (v) => String(v || "").replace("#", "").toUpperCase();
+let avChain = Promise.resolve();
+const avQueue = (fn) => { const p = avChain.then(fn); avChain = p.catch(() => {}); return p; }; // un changement à la fois
+
+async function avState() {
+  const [m, rules] = await Promise.all([avRead(), avRules().catch(() => null)]);
+  const me = await getMe();
+  const icons = await iconsFor("assets", "assetIds", m.assets.map((a) => a.id), "150x150");
+  const body = await api(`https://thumbnails.roblox.com/v1/users/avatar?userIds=${me.id}&size=420x420&format=Png`).catch(() => null);
+  return {
+    type: m.playerAvatarType, scales: m.scales, color: avHex(m.bodyColors && m.bodyColors.headColor),
+    img: (body && body.data && body.data[0] && body.data[0].imageUrl) || "",
+    worn: m.assets.map((a) => ({ id: a.id, n: a.name || "", t: (a.assetType && a.assetType.id) || 0, i: icons[a.id] || "" })),
+    scaleRules: (rules && rules.scales) || null,
+    palette: ((rules && rules.bodyColorsPalette) || []).map((c) => ({ id: c.brickColorId, hex: avHex(c.hexColor), n: c.name })),
+  };
+}
+async function avSetAssets(assets) {
+  await avPost("/v2/avatar/set-wearing-assets", { assets });
+}
+async function avAdd(items) {
+  if (!items.length) throw new Error(L("Rien à porter.", "Nothing to wear."));
+  const m = await avRead();
+  const ids = new Set(items.map((x) => x.id));
+  const swap = new Set(items.filter((x) => !AV_STACK.has(x.t)).map((x) => avGroup(x.t)));
+  const keep = m.assets.filter((a) => !ids.has(a.id) && !swap.has(avGroup((a.assetType && a.assetType.id) || 0)));
+  let order = Math.max(0, ...keep.map((a) => (a.meta && a.meta.order) || 0));
+  await avSetAssets(keep.map(avSlim).concat(items.map((x) => (AV_LAYERED.has(x.t) ? { id: x.id, meta: { order: ++order, version: 1 } } : { id: x.id }))));
+  const have = new Set((await avRead()).assets.map((a) => a.id));
+  if (items.every((x) => !have.has(x.id))) throw new Error(L("Roblox n'a pas gardé l'objet (limite atteinte, ou objet que tu ne possèdes pas).", "Roblox did not keep the item (limit reached, or you do not own it)."));
+}
+async function avWear(msg) {
+  const id = Number(msg.id);
+  if (!(Number.isSafeInteger(id) && id > 0)) throw new Error("id");
+  if (!msg.bundle) {
+    const ty = (await tryTypes([id]))[0];
+    if (!ty || !ty.typeId) throw new Error(L("Objet inconnu.", "Unknown item."));
+    return avAdd([{ id, t: ty.typeId }]);
+  }
+  const b = await api(`https://catalog.roblox.com/v1/bundles/${id}/details`);
+  const items = [], assets = [];
+  for (const it of b.items || []) {
+    if (it.type === "UserOutfit") {
+      const o = await api(`${AV}/v1/outfits/${it.id}/details`).catch(() => null);
+      for (const a of (o && o.assets) || []) items.push({ id: a.id, t: (a.assetType && a.assetType.id) || 0 });
+    } else if (it.type === "Asset") assets.push(it.id);
+  }
+  if (assets.length) items.push(...(await tryTypes(assets)).map((x) => ({ id: x.id, t: x.typeId })));
+  return avAdd([...new Map(items.filter((x) => x.t).map((x) => [x.id, x])).values()]);
+}
+async function avRemove(id) {
+  const m = await avRead();
+  await avSetAssets(m.assets.filter((a) => a.id !== Number(id)).map(avSlim));
+}
+const AV_PARTS = ["head", "torso", "rightArm", "leftArm", "rightLeg", "leftLeg"];
+const avColorIds = (brick) => Object.fromEntries(AV_PARTS.map((p) => [p + "ColorId", brick[p]]));
+async function avColor(brickColorId) {
+  const id = Number(brickColorId);
+  await avPost("/v1/avatar/set-body-colors", avColorIds(Object.fromEntries(AV_PARTS.map((p) => [p, id]))));
+}
+// les six couleurs d'une tenue (en hexadécimal) ; repli sur la couleur de la palette la plus proche
+async function avColorsHex(colors) {
+  try { await avPost("/v2/avatar/set-body-colors", Object.fromEntries(AV_PARTS.map((p) => [p + "Color3", avHex(colors[p + "Color"])]))); }
+  catch (e) {
+    if (e.status !== 404 && e.status !== 400) throw e;
+    const palette = (await avRules()).bodyColorsPalette || [];
+    const rgb = (h) => [0, 2, 4].map((i) => parseInt(avHex(h).substr(i, 2), 16) || 0);
+    const near = (h) => palette.reduce((best, c) => { const d = rgb(c.hexColor).reduce((n, v, i) => n + (v - rgb(h)[i]) ** 2, 0); return d < best.d ? { d, id: c.brickColorId } : best; }, { d: Infinity, id: 0 }).id;
+    await avPost("/v1/avatar/set-body-colors", avColorIds(Object.fromEntries(AV_PARTS.map((p) => [p, near(colors[p + "Color"])]))));
+  }
+}
+const avUpdate = (kind, model) => avPost("/v4/avatar", { updateTypes: [kind], avatarDefinition: { updateAvatarModel: model } }, "PATCH");
+async function avScales(input) {
+  const rules = ((await avRules()) || {}).scales || {};
+  const cur = (await avRead()).scales, next = Object.assign({}, cur);
+  for (const k of Object.keys(cur)) {
+    const v = Number(input && input[k]), r = rules[k];
+    if (Number.isFinite(v)) next[k] = r ? Math.min(r.max, Math.max(r.min, v)) : v;
+  }
+  await avUpdate("UpdateScales", { scales: next });
+}
+const avType = (type) => avUpdate("UpdateAvatarType", { playerAvatarType: type === "R6" ? "R6" : "R15" });
+async function avOutfits(token) {
+  const me = await getMe();
+  const d = await api(`${AV}/v2/avatar/users/${me.id}/outfits?itemsPerPage=50&outfitType=Avatar&isEditable=true${token ? "&paginationToken=" + encodeURIComponent(String(token).slice(0, 500)) : ""}`);
+  const rows = d.data || [], icons = await iconsFor("users/outfits", "userOutfitIds", rows.map((x) => x.id), "150x150");
+  return { items: rows.map((x) => ({ id: x.id, n: x.name || "", i: icons[x.id] || "" })), next: rows.length ? d.paginationToken || "" : "" };
+}
+async function avOutfitWear(id) {
+  const m = (await api(`${AV}/v4/outfits/${Number(id)}/details?checkAssetAvailability=true`)).outfitModel;
+  const failed = [];
+  const step = async (name, fn) => { try { await fn(); } catch (e) { failed.push(name + (e.detail ? " (" + e.detail + ")" : "")); } };
+  if (m.playerAvatarType) await step(L("type d'avatar", "avatar type"), () => avType(m.playerAvatarType));
+  await step(L("objets", "items"), () => avSetAssets((m.assets || []).filter((a) => !a.availabilityStatus || a.availabilityStatus === "Available").map(avSlim)));
+  if (m.bodyColors) await step(L("couleurs", "colors"), () => avColorsHex(m.bodyColors));
+  if (m.scale) await step(L("tailles", "scales"), () => avScales(m.scale));
+  if (failed.length) throw new Error(L("Tenue portée en partie. Refusé : ", "Outfit partly worn. Refused: ") + failed.join(", "));
+}
+async function avOutfitSave(name) {
+  const m = await avRead(), me = await getMe();
+  const clean = String(name || "").trim().slice(0, 25);
+  const ids = async () => (await avOutfits("")).items.map((x) => String(x.id));
+  const before = clean ? new Set(await ids()) : null;
+  await avPost("/v4/outfits/create", { outfitDefinition: { updateOutfitModel: { name: clean || "Outfit", bodyColors: m.bodyColors, scale: m.scales, playerAvatarType: m.playerAvatarType, assets: m.assets.map(avSlim) } } });
+  // un nom que tu as choisi ne doit pas être remplacé par le renommage automatique des nouvelles tenues
+  const rec = before && mem.outfitSeen && mem.outfitSeen[me.id];
+  if (rec) {
+    const fresh = (await ids()).filter((i) => !before.has(i));
+    await set({ outfitSeen: Object.assign({}, mem.outfitSeen, { [me.id]: Object.assign({}, rec, { ids: rec.ids.concat(fresh) }) }) });
+  }
+}
+async function avHandle(msg) {
+  const me = await getMe();
+  if (!me) throw new Error(L("non connecté", "not signed in"));
+  if (msg.type === "av:state") return avState();
+  if (msg.type === "av:items") return pgInventory(me.id, msg.cat, msg.cursor);
+  if (msg.type === "av:outfits") return avOutfits(msg.cursor);
+  const writes = {
+    "av:wear": () => avWear(msg), "av:remove": () => avRemove(msg.id), "av:color": () => avColor(msg.color),
+    "av:scales": () => avScales(msg.scales), "av:type": () => avType(msg.value), "av:outfit:wear": () => avOutfitWear(msg.id),
+    "av:outfit:save": () => avOutfitSave(msg.name), "av:outfit:delete": () => api(`${AV}/v1/outfits/${Number(msg.id)}/delete`, { method: "POST" }),
+  };
+  if (!Object.hasOwn(writes, msg.type)) throw new Error("bad request");
+  return avQueue(async () => {
+    await writes[msg.type]();
+    tryAvCache.clear();
+    return /^av:outfit:(save|delete)$/.test(msg.type) ? {} : { state: await avState() };
+  });
+}
+
 // ---------- pages Charts, Marketplace, Inventaire et Communautés ----------
 let pgCountryMem = "";
 async function pgCountry() {
@@ -2672,6 +2812,9 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
           else if (msg.type === "page:comms" && Number.isSafeInteger(uid) && uid > 0) v = await pgCommunities(uid);
           send(v ? Object.assign({ ok: true }, v) : { ok: false, error: "bad request" });
         } catch (e) { send({ ok: false, status: e.status || 0, error: e.status ? "HTTP " + e.status : String((e && e.message) || e) }); }
+      } else if (/^av:/.test(msg.type)) {
+        try { send(Object.assign({ ok: true }, await avHandle(msg))); }
+        catch (e) { send({ ok: false, status: e.status || 0, error: e.detail || (e.status ? "HTTP " + e.status : String((e && e.message) || e)) }); }
       } else if (msg.type === "game:get") {
         const place = Number(msg.placeId);
         if (!(Number.isSafeInteger(place) && place > 0)) return send({ ok: false, error: "bad request" });

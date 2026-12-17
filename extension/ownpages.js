@@ -1,4 +1,4 @@
-// Pages Charts, Marketplace, Inventaire et Communautés : les nôtres. La dernière version vue est gardée sur ton PC et affichée
+// Pages Charts, Marketplace, Inventaire, Communautés et Avatar (ownavatar.js) : les nôtres. La dernière version vue est gardée sur ton PC et affichée
 // tout de suite, puis mise à jour. Les fiches d'objets, les achats et les pages de communauté restent chez Roblox.
 // « ?rs=orig » force la page de Roblox.
 (() => {
@@ -14,11 +14,12 @@
   if (path === "/charts") KIND = "charts";
   else if (path === "/catalog") KIND = "catalog";
   else if (path === "/communities") KIND = "comms";
+  else if (path === "/my/avatar") KIND = "avatar";
   else { const m = /^\/users\/(\d+)\/inventory$/i.exec(path); if (m) { KIND = "inv"; INVUID = Number(m[1]); } }
   if (!KIND) return;
   // un filtre du Marketplace qu'on ne connaît pas : on laisse sa page à Roblox
   if (KIND === "catalog" && [...low].some(([k, v]) => !(["keyword", "taxonomy", "sorttype", "salestypefilter"].includes(k) || (k === "category" && (v === "1" || v === "All"))))) return;
-  const OPT = { charts: "ownCharts", catalog: "ownCatalog", inv: "ownInv", comms: "ownComms" }[KIND];
+  const OPT = { charts: "ownCharts", catalog: "ownCatalog", inv: "ownInv", comms: "ownComms", avatar: "ownAvatar" }[KIND];
 
   const html = document.documentElement;
   const send = (m) => new Promise((res) => {
@@ -329,7 +330,7 @@
   }
 
   // ---------- mise en place ----------
-  const TITLES = { charts: "Charts", catalog: "Marketplace", inv: "Inventaire", comms: "Communautés" };
+  const TITLES = { charts: "Charts", catalog: "Marketplace", inv: "Inventaire", comms: "Communautés", avatar: "Avatar" };
   function tick() {
     if (started || !optsReady) return;
     if (opts[OPT] === false) { mo.disconnect(); return; }
@@ -343,7 +344,8 @@
     body = el("div");
     root.append(el("style", {}, CSS), el("div", { class: "wrap" }, body, el("div", { class: "foot" }, el("a", { class: "b", href: origUrl() }, t("Page Roblox complète")))));
     // les touches tapées dans nos champs ne déclenchent pas les raccourcis de Roblox
-    for (const k of ["keydown", "keyup", "keypress"]) host.addEventListener(k, (e) => e.stopPropagation());
+    // (seulement dans un champ : l'aperçu 3D de l'avatar a besoin des touches pour marcher)
+    for (const k of ["keydown", "keyup", "keypress"]) host.addEventListener(k, (e) => { const x = (e.composedPath && e.composedPath()[0]) || e.target; if (x && /^(INPUT|TEXTAREA|SELECT)$/.test(x.tagName)) e.stopPropagation(); });
     const bg = getComputedStyle(content).backgroundColor;
     host.style.cssText = "display:block;margin:0 16px;padding:20px 0 0;min-height:80vh" + (bg && bg !== "rgba(0, 0, 0, 0)" ? ";background:" + bg : "");
     main.insertBefore(host, content);
@@ -356,7 +358,8 @@
     keepClear.observe(content, { childList: true });
     addEventListener("load", () => setTimeout(() => keepClear.disconnect(), 3000), { once: true });
     document.title = t(TITLES[KIND]) + " - Roblox";
-    ({ charts, catalog, inv: inventory, comms: communities })[KIND]();
+    const avatar = () => window.RSOwnAvatar({ host, body, send, el, okImg, empty, why, recall, remember, whenNear, done: () => { drawn = true; } });
+    ({ charts, catalog, inv: inventory, comms: communities, avatar })[KIND]();
     // jamais de chargement sans fin : sans rien au bout de 9 s, la page de Roblox reprend la place
     setTimeout(() => { if (!drawn) location.replace(origUrl()); }, 9000);
   }

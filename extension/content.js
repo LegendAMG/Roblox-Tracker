@@ -1128,6 +1128,7 @@
     ["ownCatalog", "Marketplace instantané", "Le Marketplace est le nôtre (catégories, recherche, tri, prix, essayage au survol). Les fiches d'objets et les achats restent chez Roblox.", true],
     ["ownInv", "Inventaire instantané", "L'inventaire est le nôtre : catégories, filtre par nom, affichage immédiat.", true],
     ["ownComms", "Communautés instantanées", "La liste de tes communautés est la nôtre. La page d'une communauté reste celle de Roblox.", true],
+    ["ownAvatar", "Page Avatar instantanée", "Tes objets, tes tenues et ton corps sur notre page, avec l'aperçu 3D à côté. La page Roblox reste accessible en bas.", true],
     ["spaProfile", "Ouverture instantanée des profils", "Un clic sur un profil l'affiche tout de suite, sans recharger la page de Roblox ; le bouton « retour » te ramène à la page d'avant. Désactive-le si une page se comporte bizarrement.", true],
     ["ownGame", "Page de jeu instantanée", "La page d'un jeu s'affiche tout de suite dans notre style (images, Jouer, chiffres, passes, badges, serveurs, amis présents). Les achats, les serveurs privés et les événements restent sur la page de Roblox (bouton en bas).", true],
     ["ownSide", "Menu de gauche instantané", "Le menu de gauche est le nôtre : il est là dès le premier affichage, avec les mêmes entrées et les mêmes compteurs que celui de Roblox.", true],
