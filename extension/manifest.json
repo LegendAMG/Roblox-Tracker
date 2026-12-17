@@ -1,0 +1,107 @@
+{
+  "manifest_version": 3,
+  "name": "Roblox Tracker",
+  "version": "1.0.0",
+  "description": "Tracks friends, following, followers, badges, presence and games (and who they play with), plus Online Status / Show current game shortcuts, multi-account switcher, pending Robux and a live 3D avatar preview in the Roblox site.",
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "alarms",
+    "scripting",
+    "background",
+    "cookies",
+    "webRequest",
+    "declarativeNetRequestWithHostAccess"
+  ],
+  "host_permissions": [
+    "https://*.roblox.com/*",
+    "https://api.rolimons.com/*",
+    "http://127.0.0.1:17382/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Roblox Tracker",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.roblox.com/*"
+      ],
+      "js": [
+        "i18n.js",
+        "themefix.js",
+        "smooth.js",
+        "preload.js",
+        "sidenav.js",
+        "topbar.js",
+        "journal.js",
+        "content.js",
+        "friendcard.js",
+        "tryon.js",
+        "groups.js",
+        "gametiles.js",
+        "friendspanel.js",
+        "requests.js",
+        "tracked.js",
+        "ownhome.js",
+        "ownprofile.js",
+        "gamepage.js",
+        "ownpages.js",
+        "robux.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://www.roblox.com/*"
+      ],
+      "js": [
+        "join.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://www.roblox.com/request-error*",
+        "https://www.roblox.com/*/request-error*"
+      ],
+      "js": [
+        "banned.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.roblox.com/users/*/profile*",
+        "https://www.roblox.com/*/users/*/profile*"
+      ],
+      "js": [
+        "three-bundle.js",
+        "rbxm.js",
+        "anim.js",
+        "avatar3d.js",
+        "profile.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://www.roblox.com/my/avatar*",
+        "https://www.roblox.com/*/my/avatar*"
+      ],
+      "js": [
+        "three-bundle.js",
+        "rbxm.js",
+        "anim.js",
+        "avatar3d.js",
+        "wearplus.js",
+        "profile.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

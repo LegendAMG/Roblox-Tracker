@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<style>
+  :root{color-scheme:dark;scrollbar-color:#4a4c4e transparent}
+  body{width:420px;margin:0;background:#232527;color:#f2f4f5;font:13px/1.4 Arial,sans-serif}
+  h1{font-size:15px;margin:0;padding:12px 14px;border-bottom:1px solid #393b3d}
+  .u{padding:8px 14px;border-bottom:1px solid #2f3133;display:flex;justify-content:space-between;gap:10px;cursor:pointer}
+  .u.sel{background:#2f3a5c;box-shadow:inset 3px 0 #335fff}
+  .u:hover{background:#2f3133}.u.sel:hover{background:#2f3a5c}
+  .u small,.e small,summary small{color:#9a9c9e}
+  .u span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  a{color:#8fb0ff;text-decoration:none}
+  h2{font-size:12px;color:#9a9c9e;margin:10px 14px 4px;text-transform:uppercase}
+  .e{padding:5px 14px;border-bottom:1px solid #2a2c2e}
+  .new::before{content:"●";color:#6f93ff;margin-right:5px}
+  details.e summary{cursor:pointer;list-style:none}
+  details.e summary::-webkit-details-marker{display:none}
+  details.e summary::after{content:" ▾";color:#9a9c9e}details.e[open] summary::after{content:" ▴"}
+  details.e div{padding:2px 0 0 12px;color:#c8cacc}
+  .empty{padding:14px;color:#9a9c9e}
+  .st{padding:8px 14px;color:#ffb86b;font-size:12px}
+  #sv{border-top:1px solid #393b3d;margin-top:8px;padding:10px 14px}
+  #sv summary{cursor:pointer;color:#9a9c9e;font-size:12px;text-transform:uppercase;font-weight:bold}
+  #sv p{color:#9a9c9e;font-size:12px;margin:8px 0}
+  label{display:block;color:#9a9c9e;font-size:12px;margin:8px 0 3px}
+  input{box-sizing:border-box;width:100%;background:#1a1c1e;color:#f2f4f5;border:1px solid #393b3d;border-radius:6px;padding:6px 8px;font:12px monospace}
+  #q{display:block;width:calc(100% - 28px);margin:10px 14px 0;font:13px Arial,sans-serif}
+  button{background:#393b3d;color:#f2f4f5;border:0;border-radius:6px;padding:6px 10px;margin:6px 6px 0 0;cursor:pointer;font:12px Arial,sans-serif}
+  button.main{background:#335fff}
+  #sv-state{font-size:12px;margin-top:8px}
+  #users{max-height:230px;overflow:auto}
+</style>
+</head>
+<body>
+<h1>Roblox Tracker</h1>
+<div id="status"></div>
+<input id="q" type="text" spellcheck="false" autocomplete="off" autofocus>
+<h2 id="h-users"></h2><div id="users"></div>
+<h2 id="h-feed"></h2><div id="feed"></div>
+<details id="sv">
+  <summary id="sv-title"></summary>
+  <p id="sv-help"></p>
+  <label id="sv-lurl" for="sv-url"></label><input id="sv-url" placeholder="https://roblox-suivi.xxxx.workers.dev" spellcheck="false">
+  <label id="sv-lkey" for="sv-key"></label><input id="sv-key" type="password" spellcheck="false">
+  <button id="sv-new"></button><button id="sv-copy"></button>
+  <div><button id="sv-save" class="main"></button><button id="sv-off"></button></div>
+  <div id="sv-state"></div>
+</details>
+<script src="i18n.js"></script>
+<script src="journal.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>
