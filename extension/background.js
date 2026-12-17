@@ -87,7 +87,7 @@ async function api(url, opts = {}, retry = true) {
     csrfLoaded = true;
   }
   const headers = Object.assign({ Accept: "application/json" }, opts.headers || {});
-  if (opts.body) headers["Content-Type"] = "application/json";
+  if (opts.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
   if (csrf) headers["x-csrf-token"] = csrf;
   // une demande à Roblox ne reste jamais sans réponse : au bout de 12 s elle échoue (et la page affiche autre chose que des cases grises)
   const res = await fetch(url, Object.assign({ signal: AbortSignal.timeout(12000) }, opts, { headers, credentials: "include" }));
@@ -301,13 +301,20 @@ function noteAlias(S, uid, display, name, now) {
   S.aliasChanged = true;
 }
 
+// la bio n'est plus dans users/v1/users/{id} : Roblox la donne avec le reste du profil (null = pas de réponse)
+async function bioOf(uid) {
+  const d = await api("https://apis.roblox.com/profile-platform-api/v1/profiles/get", { method: "POST", body: JSON.stringify({ profileId: String(uid), profileType: "User", components: [{ component: "About" }], includeComponentOrdering: false }) });
+  const about = d && d.components && d.components.About;
+  return about ? String(about.description || "") : null;
+}
+
 // Bio : un événement à chaque modification de la description du profil
 async function checkBio(S, uid, now) {
   const snap = (S.snap[uid] = S.snap[uid] || { last: {} });
   snap.last = snap.last || {};
   if (snap.last.bio && now - snap.last.bio < 45000) return; // à chaque relevé (1 min)
-  const d = await api(`https://users.roblox.com/v1/users/${uid}`);
-  if (typeof d.description === "string") noteBio(S, uid, d.description, now);
+  const [d, bio] = await Promise.all([api(`https://users.roblox.com/v1/users/${uid}`), bioOf(uid)]);
+  if (bio !== null) noteBio(S, uid, bio, now);
   if (d.name && S.tracked[uid] && S.tracked[uid].features.name) noteName(S, uid, d.displayName || d.name, d.name, now);
 }
 function noteBio(S, uid, text, now) {
@@ -1409,7 +1416,7 @@ async function profileInfo(uid, force) {
     const games = await paged(`https://games.roblox.com/v2/users/${uid}/games?limit=50&sortOrder=Asc`, 4);
     return games.reduce((n, g) => n + (g.placeVisits || 0), 0);
   };
-  const [user, friends, followers, following, theirs, mine, vis, avatar, history] = await Promise.all([
+  const [user, friends, followers, following, theirs, mine, vis, avatar, history, bio] = await Promise.all([
     soft(api(`https://users.roblox.com/v1/users/${uid}`)),
     count("friends"), count("followers"), count("followings"),
     soft(friendsOf(uid)),
@@ -1417,6 +1424,7 @@ async function profileInfo(uid, force) {
     soft(visits()),
     soft(api(`https://avatar.roblox.com/v1/users/${uid}/avatar`)),
     soft(api(`https://users.roblox.com/v1/users/${uid}/username-history?limit=100&sortOrder=Desc`)),
+    soft(bioOf(uid)),
   ]);
   let items = null;
   if (avatar && avatar.assets) {
@@ -1430,7 +1438,7 @@ async function profileInfo(uid, force) {
   }
   const v = {
     created: (user && user.created) || null,
-    bio: user ? user.description || "" : null,
+    bio,
     names: history ? (history.data || []).map((x) => x.name) : [],
     friends, followers, following,
     mutual: theirs && mine ? Object.keys(theirs).filter((i) => i in mine).length : null,
@@ -1542,7 +1550,7 @@ async function profileFast(uid) {
   ]);
   const p = pres && pres[uid];
   return {
-    user: { id: uid, name: user.name, display: user.displayName || user.name, verified: !!user.hasVerifiedBadge, banned: !!user.isBanned, created: user.created || null, bio: user.description || "" },
+    user: { id: uid, name: user.name, display: user.displayName || user.name, verified: !!user.hasVerifiedBadge, banned: !!user.isBanned, created: user.created || null },
     friends, followers, following,
     pres: p ? { t: p.userPresenceType || 0, loc: p.userPresenceType === 2 ? p.lastLocation || "" : "", place: p.userPresenceType === 2 ? p.rootPlaceId || p.placeId || 0 : 0, seen: p.lastOnline ? Date.parse(p.lastOnline) || 0 : 0 } : null,
     head: head && head.data && head.data[0] && head.data[0].imageUrl || "",
@@ -2705,6 +2713,16 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
         catch (e) { send({ ok: false, error: e.detail || (e.status ? "HTTP " + e.status : "") }); }
       } else if (msg.type === "profile:info") {
         send(Object.assign({ ok: true }, await together("info:" + Number(msg.uid) + (msg.force ? "!" : ""), () => profileInfo(Number(msg.uid), msg.force))));
+      } else if (msg.type === "profile:setbio") {
+        // seulement ta propre bio, et seulement quand tu cliques sur « Enregistrer » (même demande que la page de Roblox)
+        try {
+          const me = await getMe();
+          const text = String(msg.text || "").slice(0, 1000);
+          await api("https://users.roblox.com/v1/description", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ description: text }).toString() });
+          profCache.delete(me.id);
+          const saved = await bioOf(me.id).catch(() => null); // ce que Roblox a gardé (mots filtrés compris)
+          send({ ok: true, bio: saved === null ? text : saved });
+        } catch (e) { send({ ok: false, error: e.detail || (e.status ? "HTTP " + e.status : "") }); }
       } else if (msg.type === "names:history") {
         const d = await api(`https://users.roblox.com/v1/users/${Number(msg.uid)}/username-history?limit=100&sortOrder=Desc`);
         send({ ok: true, names: (d.data || []).map((x) => x.name) });

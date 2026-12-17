@@ -45,7 +45,10 @@
     button.on{background:#ff8a3d;color:#1a1a1a}
     a{color:inherit;text-decoration:none}
     .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:stretch}
-    .bio-card{overflow:visible}.a-tools{line-height:0;margin:-6px -6px -6px 0}
+    .bio-card{overflow:visible}.a-tools{display:flex;align-items:center;gap:8px;line-height:0;margin:-6px -6px -6px 0}
+    .bio-edit{line-height:normal}
+    .bio-area{display:block;width:100%;box-sizing:border-box;resize:vertical;min-height:90px;max-height:160px;padding:9px 11px;border-radius:9px;border:1px solid var(--rs-hv2,#393b3d);background:rgba(0,0,0,.18);color:inherit;font:inherit;font-size:14px;line-height:1.5}
+    .bio-row{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px}.bio-msg{margin-top:6px;font-size:12px;color:#ff9a9a}.bio-msg:empty{display:none}
     .about{padding:14px;max-height:230px;overflow:auto;scrollbar-width:thin}
     .bio{white-space:pre-wrap;word-break:break-word;font-size:14px;line-height:1.5}
     .names{margin-top:14px;font-size:12px;word-break:break-word}.names b{margin-right:10px}.names span{color:var(--rs-mut,#9a9c9e)}
@@ -279,14 +282,47 @@
     document.documentElement.classList.toggle("rs-about", !!(i && i.bio !== null));
     // on ne redessine que si ça change, pour ne pas effacer une traduction affichée
     const translation = RS.translationOn(opts);
-    if (!changed("about", [!i, i && i.bio, names, before, translation])) return;
+    if (S.editing === S.uid) return; // tu es en train d'écrire : on ne redessine pas par-dessus
+    S.editing = 0;
+    const own = me() === String(S.uid);
+    if (!changed("about", [!i, i && i.bio, names, before, translation, own])) return;
     const bio = el("div", { class: i && i.bio ? "bio" : "bio mut" }, !i ? "…" : i.bio || t("Pas de bio."));
     const root = hosts.stats.shadowRoot;
-    root.querySelector(".a-tools").replaceChildren(i && i.bio && translation ? RS.translateIcon(i.bio, (v) => { bio.textContent = v === null ? i.bio : v; }) : "");
+    root.querySelector(".a-tools").replaceChildren(
+      i && i.bio && translation ? RS.translateIcon(i.bio, (v) => { bio.textContent = v === null ? i.bio : v; }) : "",
+      own && i && i.bio !== null ? el("button", { type: "button", class: "bio-edit", onclick: () => editBio(i.bio) }, t("Modifier")) : "");
     root.querySelector(".about").replaceChildren(
       bio,
       before.length ? el("div", { class: "names" }, el("b", {}, t("Anciens noms affichés")), el("span", {}, before.join(", "))) : "",
       names.length ? el("div", { class: "names" }, el("b", {}, t("Anciens pseudos")), el("span", {}, names.join(", "))) : "");
+  }
+
+  // ta propre bio se modifie ici, sans passer par la page des réglages
+  function editBio(text) {
+    const uid = S.uid, root = hosts.stats.shadowRoot;
+    S.editing = uid;
+    const area = el("textarea", { class: "bio-area", maxlength: "1000", rows: "5", "aria-label": t("À propos") });
+    area.value = text;
+    // les raccourcis clavier de la page ne doivent pas prendre ce que tu tapes
+    for (const k of ["keydown", "keyup", "keypress"]) area.addEventListener(k, (e) => e.stopPropagation());
+    const count = el("span", { class: "mut" }), msg = el("div", { class: "bio-msg" });
+    const tick = () => { count.textContent = area.value.length + " / 1000"; };
+    area.addEventListener("input", tick);
+    const close = () => { S.editing = 0; S.sig.about = null; renderAbout(); };
+    const cancel = el("button", { type: "button", onclick: close }, t("Annuler la saisie"));
+    const save = el("button", { type: "button", class: "on", onclick: async () => {
+      save.disabled = cancel.disabled = area.disabled = true;
+      msg.textContent = t("Enregistrement…");
+      const r = await send({ type: "profile:setbio", text: area.value });
+      if (uid !== S.uid) return;
+      if (r.ok) { S.info = Object.assign({}, S.info, { bio: r.bio }); remember(); close(); return; }
+      save.disabled = cancel.disabled = area.disabled = false;
+      msg.textContent = (r.error && r.error !== "extension" ? r.error + " — " : "") + t("Roblox a refusé ta bio. Essaie sur sa page.");
+    } }, t("Enregistrer"));
+    root.querySelector(".a-tools").replaceChildren();
+    root.querySelector(".about").replaceChildren(area, el("div", { class: "bio-row" }, count, el("span", { class: "sp" }), cancel, save), msg);
+    tick();
+    area.focus();
   }
 
   // ---------- tous les amis ----------
