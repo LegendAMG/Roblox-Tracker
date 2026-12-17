@@ -9,7 +9,9 @@ Write-Host ''
 Write-Host 'Installation de Roblox Tracker' -ForegroundColor Cyan
 Write-Host "Dossier : $Dir"
 New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+if (-not (Test-Path (Join-Path $PSScriptRoot 'lien.txt'))) { throw "Installateur incomplet : retelecharge-le depuis le lien que ton ami t'a envoye, puis decompresse tout." }
 Copy-Item (Join-Path $PSScriptRoot 'maj.ps1') (Join-Path $Dir 'maj.ps1') -Force
+Copy-Item (Join-Path $PSScriptRoot 'lien.txt') (Join-Path $Dir 'lien.txt') -Force
 
 Write-Host 'Telechargement...'
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Dir 'maj.ps1')

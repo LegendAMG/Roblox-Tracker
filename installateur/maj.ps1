@@ -1,11 +1,10 @@
 # Roblox Tracker - mise a jour automatique.
-# Telecharge la derniere version depuis le depot GitHub public quand le numero de version a change.
+# Telecharge la derniere version depuis le lien secret (fichier lien.txt) quand le numero de version a change.
 param([string]$Dir = $PSScriptRoot)
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$repo = 'LegendAMG/Roblox-Tracker'
 $ext = Join-Path $Dir 'extension'
 $log = Join-Path $Dir 'maj.log'
 
@@ -16,9 +15,11 @@ function Write-Log($text) {
 
 try {
     $headers = @{ 'User-Agent' = 'RobloxTracker-maj' }
-    $remote = Invoke-RestMethod -Uri "https://raw.githubusercontent.com/$repo/main/extension/manifest.json" -Headers $headers
+    $base = (Get-Content (Join-Path $Dir 'lien.txt') -Raw).Trim()
+    if ($base -notlike 'https://*/') { throw 'lien de telechargement manquant' }
+    $remote = Invoke-RestMethod -Uri "${base}version.json" -Headers $headers
     if ($remote -is [string]) { $remote = $remote | ConvertFrom-Json }
-    if (-not $remote.version) { throw 'version introuvable sur GitHub' }
+    if (-not $remote.version) { throw 'version introuvable en ligne' }
 
     $localFile = Join-Path $ext 'manifest.json'
     $local = if (Test-Path $localFile) { (Get-Content $localFile -Raw -Encoding UTF8 | ConvertFrom-Json).version } else { '' }
@@ -28,9 +29,9 @@ try {
     New-Item -ItemType Directory -Path $tmp | Out-Null
     try {
         $zip = Join-Path $tmp 'a.zip'
-        Invoke-WebRequest -Uri "https://codeload.github.com/$repo/zip/refs/heads/main" -Headers $headers -OutFile $zip -UseBasicParsing
+        Invoke-WebRequest -Uri "${base}extension.zip" -Headers $headers -OutFile $zip -UseBasicParsing
         Expand-Archive -Path $zip -DestinationPath (Join-Path $tmp 'x')
-        $source = Join-Path (Get-ChildItem (Join-Path $tmp 'x') -Directory | Select-Object -First 1).FullName 'extension'
+        $source = Join-Path $tmp 'x'
         if (-not (Test-Path (Join-Path $source 'manifest.json'))) { throw 'archive incomplete' }
 
         New-Item -ItemType Directory -Force -Path $ext | Out-Null
