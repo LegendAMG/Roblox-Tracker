@@ -1,6 +1,5 @@
 # Roblox Tracker - mise a jour automatique.
-# Telecharge la derniere version depuis le depot GitHub prive quand le numero de version a change.
-# La cle d'acces (lecture seule) est chiffree par Windows (DPAPI) pour ce compte uniquement, et n'est envoyee qu'a api.github.com.
+# Telecharge la derniere version depuis le depot GitHub public quand le numero de version a change.
 param([string]$Dir = $PSScriptRoot)
 
 $ErrorActionPreference = 'Stop'
@@ -14,15 +13,10 @@ function Write-Log($text) {
     if ((Test-Path $log) -and (Get-Item $log).Length -gt 100KB) { Remove-Item $log -Force }
     Add-Content -Path $log -Value ("{0:yyyy-MM-dd HH:mm}  {1}" -f (Get-Date), $text) -Encoding UTF8
 }
-function Get-Key {
-    if ($env:ROBLOXTRACKER_KEY) { return $env:ROBLOXTRACKER_KEY }
-    $secure = Get-Content (Join-Path $Dir 'cle.txt') | ConvertTo-SecureString
-    return (New-Object Net.NetworkCredential('', $secure)).Password
-}
 
 try {
-    $headers = @{ Authorization = "Bearer $(Get-Key)"; 'User-Agent' = 'RobloxTracker-maj'; Accept = 'application/vnd.github.raw+json' }
-    $remote = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/contents/extension/manifest.json" -Headers $headers
+    $headers = @{ 'User-Agent' = 'RobloxTracker-maj' }
+    $remote = Invoke-RestMethod -Uri "https://raw.githubusercontent.com/$repo/main/extension/manifest.json" -Headers $headers
     if ($remote -is [string]) { $remote = $remote | ConvertFrom-Json }
     if (-not $remote.version) { throw 'version introuvable sur GitHub' }
 
@@ -34,8 +28,7 @@ try {
     New-Item -ItemType Directory -Path $tmp | Out-Null
     try {
         $zip = Join-Path $tmp 'a.zip'
-        $headers.Accept = 'application/vnd.github+json'
-        Invoke-WebRequest -Uri "https://api.github.com/repos/$repo/zipball/main" -Headers $headers -OutFile $zip -UseBasicParsing
+        Invoke-WebRequest -Uri "https://codeload.github.com/$repo/zip/refs/heads/main" -Headers $headers -OutFile $zip -UseBasicParsing
         Expand-Archive -Path $zip -DestinationPath (Join-Path $tmp 'x')
         $source = Join-Path (Get-ChildItem (Join-Path $tmp 'x') -Directory | Select-Object -First 1).FullName 'extension'
         if (-not (Test-Path (Join-Path $source 'manifest.json'))) { throw 'archive incomplete' }

@@ -9,20 +9,12 @@ Write-Host ''
 Write-Host 'Installation de Roblox Tracker' -ForegroundColor Cyan
 Write-Host "Dossier : $Dir"
 New-Item -ItemType Directory -Force -Path $Dir | Out-Null
-
-if (-not $env:ROBLOXTRACKER_KEY) {
-    Write-Host ''
-    Write-Host "Colle la cle d'acces que ton ami t'a envoyee (rien ne s'affiche quand tu colles, c'est normal), puis Entree."
-    $secure = Read-Host -AsSecureString 'Cle'
-    if ($secure.Length -lt 20) { throw "Cle vide ou incomplete. Relance l'installation." }
-    $secure | ConvertFrom-SecureString | Set-Content -Path (Join-Path $Dir 'cle.txt') -Encoding ASCII
-}
 Copy-Item (Join-Path $PSScriptRoot 'maj.ps1') (Join-Path $Dir 'maj.ps1') -Force
 
 Write-Host 'Telechargement...'
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Dir 'maj.ps1')
 if (-not (Test-Path (Join-Path $Dir 'extension\manifest.json'))) {
-    Write-Host "Le telechargement a echoue (cle refusee ou pas d'internet). Detail :" -ForegroundColor Red
+    Write-Host "Le telechargement a echoue (pas d'internet ?). Detail :" -ForegroundColor Red
     Get-Content (Join-Path $Dir 'maj.log') -Tail 3 -ErrorAction SilentlyContinue
     exit 1
 }
