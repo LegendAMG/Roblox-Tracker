@@ -1881,6 +1881,86 @@ async function pgCommunities(uid) {
   return { groups: rows.map((x) => ({ id: x.group.id, n: x.group.name || "", m: x.group.memberCount || 0, v: !!x.group.hasVerifiedBadge, role: (x.role && x.role.name) || "", i: icons[x.group.id] || "" })) };
 }
 
+// ---------- fiche d'un objet, page d'une communauté, recherche ----------
+const PG_WEAR = new Set([2, 8, 11, 12, 17, 18, 19, 41, 42, 43, 44, 45, 46, 47, 48, 50, 51, 52, 53, 54, 55, 64, 65, 66, 67, 68, 69, 70, 71, 72, 76, 77, 78, 79]);
+function pgTypeName(t) {
+  const n = {
+    2: ["T-shirt classique", "Classic T-shirt"], 8: ["Chapeau", "Hat"], 11: ["Chemise classique", "Classic shirt"], 12: ["Pantalon classique", "Classic pants"], 17: ["Tête", "Head"], 18: ["Visage", "Face"], 19: ["Matériel", "Gear"],
+    41: ["Cheveux", "Hair"], 42: ["Accessoire visage", "Face accessory"], 43: ["Accessoire cou", "Neck accessory"], 44: ["Accessoire épaules", "Shoulder accessory"], 45: ["Accessoire devant", "Front accessory"], 46: ["Accessoire dos", "Back accessory"], 47: ["Accessoire taille", "Waist accessory"],
+    61: ["Emote", "Emote"], 64: ["T-shirt", "T-shirt"], 65: ["Haut", "Shirt"], 66: ["Pantalon", "Pants"], 67: ["Veste", "Jacket"], 68: ["Pull", "Sweater"], 69: ["Short", "Shorts"], 70: ["Chaussure gauche", "Left shoe"], 71: ["Chaussure droite", "Right shoe"], 72: ["Robe ou jupe", "Dress or skirt"], 76: ["Sourcils", "Eyebrows"], 77: ["Cils", "Eyelashes"], 79: ["Tête animée", "Dynamic head"],
+  }[t];
+  return n ? L(n[0], n[1]) : t >= 48 && t <= 55 || t === 78 ? L("Animation", "Animation") : "";
+}
+async function pgItem(id, bundle) {
+  const me = await getMe();
+  const d = await api(`https://catalog.roblox.com/v1/catalog/items/${id}/details?itemType=${bundle ? "Bundle" : "Asset"}`);
+  if (!d || !d.id) throw new Error(L("introuvable", "not found"));
+  const [icons, fav] = await Promise.all([
+    bundle ? iconsFor("bundles/thumbnails", "bundleIds", [id], "420x420") : iconsFor("assets", "assetIds", [id], "420x420"),
+    me ? api(`https://catalog.roblox.com/v1/favorites/users/${me.id}/${bundle ? "bundles" : "assets"}/${id}/favorite`).catch(() => null) : null,
+  ]);
+  const limited = (d.itemRestrictions || []).some((r) => /limited|collectible/i.test(r));
+  const off = !!d.isOffSale || d.priceStatus === "Off Sale";
+  return {
+    n: d.name || "", desc: d.description || "", i: icons[id] || "",
+    price: d.priceStatus === "Free" ? 0 : !off && typeof d.price === "number" ? d.price : null,
+    lowest: Number(d.lowestPrice) || 0, limited, units: typeof d.unitsAvailableForConsumption === "number" ? d.unitsAvailableForConsumption : null,
+    owned: !!d.owned, buyable: !!d.isPurchasable && !(d.owned && !limited),
+    wearable: bundle || PG_WEAR.has(Number(d.assetType)),
+    creator: d.creatorName || "", creatorId: Number(d.creatorTargetId) || 0, creatorGroup: d.creatorType === "Group", verified: !!d.creatorHasVerifiedBadge,
+    favorites: Number(d.favoriteCount) || 0, fav: !!(fav && fav.created),
+    type: bundle ? L("Pack", "Bundle") : pgTypeName(Number(d.assetType)), created: d.itemCreatedUtc || "",
+  };
+}
+async function pgFav(id, bundle, on) {
+  const me = await getMe();
+  if (!me) throw new Error(L("non connecté", "not signed in"));
+  await api(`https://catalog.roblox.com/v1/favorites/users/${me.id}/${bundle ? "bundles" : "assets"}/${id}/favorite`, { method: on ? "POST" : "DELETE" });
+  return {};
+}
+async function pgGroup(id) {
+  const me = await getMe();
+  const [g, games, roles, icons] = await Promise.all([
+    api(`https://groups.roblox.com/v1/groups/${id}`),
+    api(`https://games.roblox.com/v2/groups/${id}/games?limit=50&sortOrder=Desc&accessFilter=2`).catch(() => null),
+    me ? api(`https://groups.roblox.com/v1/users/${me.id}/groups/roles`).catch(() => null) : null,
+    iconsFor("groups/icons", "groupIds", [id], "150x150"),
+  ]);
+  if (!g || !g.id) throw new Error(L("introuvable", "not found"));
+  const rows = ((games && games.data) || []).filter((x) => x.id && x.rootPlace);
+  const thumbs = await iconsFor("games/icons", "universeIds", rows.map((x) => x.id), "256x256");
+  const mine = ((roles && roles.data) || []).find((x) => x.group && x.group.id === id);
+  const shout = g.shout && g.shout.body ? g.shout : null;
+  return {
+    n: g.name || "", desc: g.description || "", members: g.memberCount || 0, open: !!g.publicEntryAllowed, verified: !!g.hasVerifiedBadge,
+    owner: (g.owner && (g.owner.displayName || g.owner.username)) || "", ownerId: (g.owner && g.owner.userId) || 0,
+    role: (mine && mine.role && mine.role.name) || "", i: icons[id] || "",
+    shout: shout ? shout.body : "", shoutBy: (shout && shout.poster && shout.poster.displayName) || "", shoutAt: (shout && shout.updated) || "",
+    games: rows.map((x) => ({ p: x.rootPlace.id, n: x.name || "", visits: x.placeVisits || 0, i: thumbs[x.id] || "" })),
+  };
+}
+async function pgSearch(kind, keyword) {
+  const word = String(keyword || "").trim().slice(0, 50);
+  if (word.length < 3) return { items: [] };
+  if (kind === "communities") {
+    const d = await api(`https://groups.roblox.com/v1/groups/search?keyword=${encodeURIComponent(word)}&limit=25&prioritizeExactMatch=true`);
+    const rows = (d.data || []).filter((x) => x.id), icons = await iconsFor("groups/icons", "groupIds", rows.map((x) => x.id), "150x150");
+    return { items: rows.map((x) => ({ id: x.id, n: x.name || "", members: x.memberCount || 0, verified: !!x.hasVerifiedBadge, i: icons[x.id] || "" })) };
+  }
+  // le pseudo exact d'abord : la recherche de Roblox ne le place pas toujours en tête, et elle refuse vite
+  const exact = /^[A-Za-z0-9_]{3,20}$/.test(word)
+    ? api("https://users.roblox.com/v1/usernames/users", { method: "POST", body: JSON.stringify({ usernames: [word], excludeBannedUsers: false }) }).then((d) => (d.data || [])[0] || null, () => null)
+    : Promise.resolve(null);
+  let found = [], error = null;
+  try { found = (await api(`https://users.roblox.com/v1/users/search?keyword=${encodeURIComponent(word)}&limit=25`)).data || []; }
+  catch (e) { error = e; }
+  const first = await exact;
+  const rows = (first ? [first] : []).concat(found.filter((x) => !first || x.id !== first.id));
+  if (!rows.length && error) throw error;
+  const icons = await iconsFor("users/avatar-headshot", "userIds", rows.map((x) => x.id), "150x150");
+  return { items: rows.map((x) => ({ id: x.id, n: x.displayName || x.name || "", user: x.name || "", verified: !!x.hasVerifiedBadge, i: icons[x.id] || "" })) };
+}
+
 async function profileSections(uid) {
   const hit = secCache.get(uid);
   if (hit && Date.now() - hit.t < 60000) return hit.v;
@@ -2802,7 +2882,7 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
         });
         send({ ok: true, servers: got.servers, heads: got.heads });
       } else if (/^page:/.test(msg.type)) {
-        const uid = Number(msg.uid);
+        const uid = Number(msg.uid), id = Number(msg.id), hasId = Number.isSafeInteger(id) && id > 0;
         try {
           let v = null;
           if (msg.type === "page:charts") v = await together("charts:" + !!msg.world, () => pgCharts(!!msg.world));
@@ -2810,6 +2890,10 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
           else if (msg.type === "page:catalog") v = await pgCatalog(msg);
           else if (msg.type === "page:inv" && Number.isSafeInteger(uid) && uid > 0) v = await pgInventory(uid, msg.cat, msg.cursor);
           else if (msg.type === "page:comms" && Number.isSafeInteger(uid) && uid > 0) v = await pgCommunities(uid);
+          else if (msg.type === "page:item" && hasId) v = await pgItem(id, !!msg.bundle);
+          else if (msg.type === "page:fav" && hasId) v = await pgFav(id, !!msg.bundle, !!msg.on);
+          else if (msg.type === "page:group" && hasId) v = await pgGroup(id);
+          else if (msg.type === "page:search" && (msg.kind === "users" || msg.kind === "communities")) v = await pgSearch(msg.kind, msg.keyword);
           send(v ? Object.assign({ ok: true }, v) : { ok: false, error: "bad request" });
         } catch (e) { send({ ok: false, status: e.status || 0, error: e.status ? "HTTP " + e.status : String((e && e.message) || e) }); }
       } else if (/^av:/.test(msg.type)) {

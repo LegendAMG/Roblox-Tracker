@@ -1,5 +1,5 @@
 // Pages Charts, Marketplace, Inventaire, Communautés et Avatar (ownavatar.js) : les nôtres. La dernière version vue est gardée sur ton PC et affichée
-// tout de suite, puis mise à jour. Les fiches d'objets, les achats et les pages de communauté restent chez Roblox.
+// tout de suite, puis mise à jour. Fiches d'objets, communautés et recherche sont dans ownitem.js. Les achats restent chez Roblox.
 // « ?rs=orig » force la page de Roblox.
 (() => {
   "use strict";
@@ -10,16 +10,26 @@
   const qs = new URLSearchParams(location.search);
   if (qs.get("rs") === "orig") return;
   const low = new Map([...qs].map(([k, v]) => [k.toLowerCase(), v]));
-  let KIND = "", INVUID = 0;
+  let KIND = "", INVUID = 0, ID = 0, BUNDLE = false, m;
   if (path === "/charts") KIND = "charts";
   else if (path === "/catalog") KIND = "catalog";
   else if (path === "/communities") KIND = "comms";
   else if (path === "/my/avatar") KIND = "avatar";
-  else { const m = /^\/users\/(\d+)\/inventory$/i.exec(path); if (m) { KIND = "inv"; INVUID = Number(m[1]); } }
+  else if ((m = /^\/users\/(\d+)\/inventory$/i.exec(path))) { KIND = "inv"; INVUID = Number(m[1]); }
+  else if ((m = /^\/(catalog|bundles)\/(\d+)(\/[^/]*)?$/i.exec(path))) { KIND = "item"; BUNDLE = m[1].toLowerCase() === "bundles"; ID = Number(m[2]); }
+  // le forum, la boutique… d'une communauté restent ceux de Roblox (adresse après « #! »)
+  else if ((m = /^\/communities\/(\d+)(\/[^/]*)?$/i.exec(path)) && (!location.hash || /^#!\/about\b/.test(location.hash))) { KIND = "group"; ID = Number(m[1]); }
+  else if ((m = /^\/search\/(users|communities)$/i.exec(path))) { KIND = "search"; ID = m[1].toLowerCase(); }
   if (!KIND) return;
+  // « voir la page de Roblox » : Roblox perd parfois « ?rs=orig » en route, on s'en souvient quelques secondes
+  const ORIG = KIND + ":" + ID;
+  try {
+    const mark = (sessionStorage.getItem("rsOrig") || "").split("|");
+    if (mark[0] === ORIG && Date.now() - Number(mark[1]) < 20000) { sessionStorage.removeItem("rsOrig"); return; }
+  } catch (e) { /* stockage bloqué */ }
   // un filtre du Marketplace qu'on ne connaît pas : on laisse sa page à Roblox
   if (KIND === "catalog" && [...low].some(([k, v]) => !(["keyword", "taxonomy", "sorttype", "salestypefilter"].includes(k) || (k === "category" && (v === "1" || v === "All"))))) return;
-  const OPT = { charts: "ownCharts", catalog: "ownCatalog", inv: "ownInv", comms: "ownComms", avatar: "ownAvatar" }[KIND];
+  const OPT = { charts: "ownCharts", catalog: "ownCatalog", inv: "ownInv", comms: "ownComms", avatar: "ownAvatar", item: "ownItem", group: "ownComms", search: ID === "users" ? "ownSearch" : "ownComms" }[KIND];
 
   const html = document.documentElement;
   const send = (m) => new Promise((res) => {
@@ -330,7 +340,7 @@
   }
 
   // ---------- mise en place ----------
-  const TITLES = { charts: "Charts", catalog: "Marketplace", inv: "Inventaire", comms: "Communautés", avatar: "Avatar" };
+  const TITLES = { charts: "Charts", catalog: "Marketplace", inv: "Inventaire", comms: "Communautés", avatar: "Avatar", item: "Marketplace", group: "Communautés", search: ID === "users" ? "Joueurs" : "Communautés" };
   function tick() {
     if (started || !optsReady) return;
     if (opts[OPT] === false) { mo.disconnect(); return; }
@@ -343,6 +353,11 @@
     root = host.attachShadow({ mode: "open" });
     body = el("div");
     root.append(el("style", {}, CSS), el("div", { class: "wrap" }, body, el("div", { class: "foot" }, el("a", { class: "b", href: origUrl() }, t("Page Roblox complète")))));
+    // tout lien vers la page de Roblox de cette même adresse laisse la marque
+    root.addEventListener("click", (e) => {
+      const a = e.composedPath().find((n) => n.tagName === "A");
+      if (a && /[?&]rs=orig/.test(a.getAttribute("href") || "")) { try { sessionStorage.setItem("rsOrig", ORIG + "|" + Date.now()); } catch (x) { /* stockage bloqué */ } }
+    });
     // les touches tapées dans nos champs ne déclenchent pas les raccourcis de Roblox
     // (seulement dans un champ : l'aperçu 3D de l'avatar a besoin des touches pour marcher)
     for (const k of ["keydown", "keyup", "keypress"]) host.addEventListener(k, (e) => { const x = (e.composedPath && e.composedPath()[0]) || e.target; if (x && /^(INPUT|TEXTAREA|SELECT)$/.test(x.tagName)) e.stopPropagation(); });
@@ -359,7 +374,9 @@
     addEventListener("load", () => setTimeout(() => keepClear.disconnect(), 3000), { once: true });
     document.title = t(TITLES[KIND]) + " - Roblox";
     const avatar = () => window.RSOwnAvatar({ host, body, send, el, okImg, empty, why, recall, remember, whenNear, done: () => { drawn = true; } });
-    ({ charts, catalog, inv: inventory, comms: communities, avatar })[KIND]();
+    const ctx = { body, send, el, okImg, empty, why, recall, remember, card, num, slug, orig: origUrl(), done: () => { drawn = true; } };
+    ({ charts, catalog, inv: inventory, comms: communities, avatar,
+      item: () => window.RSOwnItem.item(ctx, ID, BUNDLE), group: () => window.RSOwnItem.group(ctx, ID), search: () => window.RSOwnItem.search(ctx, ID, (low.get("keyword") || "").slice(0, 50)) })[KIND]();
     // jamais de chargement sans fin : sans rien au bout de 9 s, la page de Roblox reprend la place
     setTimeout(() => { if (!drawn) location.replace(origUrl()); }, 9000);
   }
