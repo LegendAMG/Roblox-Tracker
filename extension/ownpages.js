@@ -397,7 +397,7 @@
 
   const style = document.createElement("style");
   style.id = "rsuivi-page-css";
-  style.textContent = "html.rs-page #content{display:none!important}html.rs-bare #container-main>div:not(#rsuivi-page){display:none!important}html.rs-oprof #rsuivi-page{display:none!important}";
+  style.textContent = "html.rs-page #content{display:none!important}html.rs-bare #container-main>div:not(#rsuivi-page){display:none!important}html.rs-bare #container-main{display:block!important;height:auto!important;min-height:calc(100vh - 40px)!important}html.rs-oprof #rsuivi-page{display:none!important}";
   RS.hang(style);
   const run = () => { try { tick(); } catch (e) { console.warn("[Roblox Suivi] page", e); } };
   const mo = new MutationObserver(run);
