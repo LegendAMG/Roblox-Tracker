@@ -1832,6 +1832,7 @@ async function pgCatalog(q) {
     })),
   };
 }
+const PG_RECENT = "Hat,HairAccessory,FaceAccessory,NeckAccessory,ShoulderAccessory,FrontAccessory,BackAccessory,WaistAccessory,TShirtAccessory,ShirtAccessory,PantsAccessory,JacketAccessory,SweaterAccessory,ShortsAccessory,LeftShoeAccessory,RightShoeAccessory,DressSkirtAccessory,Shirt,Pants,TShirt,Gear,Face,Head,DynamicHead,EyebrowAccessory,EyelashAccessory";
 async function pgInventory(uid, cat, cursor) {
   const c = encodeURIComponent(String(cursor || "").slice(0, 500)), next = c ? "&cursor=" + c : "";
   try {
@@ -1851,9 +1852,13 @@ async function pgInventory(uid, cat, cursor) {
       const rows = d.data || [], icons = await iconsFor("bundles/thumbnails", "bundleIds", rows.map((x) => x.id), "150x150");
       return { next: d.nextPageCursor || "", items: rows.map((x) => ({ kind: "bundle", id: x.id, n: x.name || "", i: icons[x.id] || "" })) };
     }
-    const type = Number(cat);
-    if (!(Number.isSafeInteger(type) && type > 0 && type < 200)) throw new Error("bad request");
-    const d = await api(`https://inventory.roblox.com/v2/users/${uid}/inventory/${type}?limit=100&sortOrder=Desc${next}`);
+    // « Récemment ajouté » : tout ce qui se porte, du plus récemment obtenu au plus ancien
+    const recent = cat === "recent";
+    const type = recent ? 0 : Number(cat);
+    if (!recent && !(Number.isSafeInteger(type) && type > 0 && type < 200)) throw new Error("bad request");
+    const d = await api(recent
+      ? `https://inventory.roblox.com/v2/users/${uid}/inventory?assetTypes=${PG_RECENT}&limit=100&sortOrder=Desc${next}`
+      : `https://inventory.roblox.com/v2/users/${uid}/inventory/${type}?limit=100&sortOrder=Desc${next}`);
     const rows = (d.data || []).filter((x) => x.assetId);
     const ids = [...new Set(rows.map((x) => x.assetId))], place = type === 9;
     const [icons, det] = await Promise.all([
@@ -1865,7 +1870,7 @@ async function pgInventory(uid, cat, cursor) {
       next: d.nextPageCursor || "",
       items: rows.map((x) => {
         const m = info.get(x.assetId) || {};
-        return { kind: place ? "place" : "asset", id: x.assetId, n: x.assetName || m.name || "", serial: x.serialNumber || 0, creator: m.creatorName || "",
+        return { kind: place ? "place" : "asset", id: x.assetId, n: x.assetName || x.name || m.name || "", serial: x.serialNumber || 0, creator: m.creatorName || "",
           price: m.priceStatus === "Free" ? 0 : typeof m.price === "number" ? m.price : null, i: icons[x.assetId] || "" };
       }),
     };

@@ -387,8 +387,8 @@
       addEventListener("load", () => setTimeout(() => keepClear.disconnect(), 3000), { once: true });
     }
     document.title = t(TITLES[KIND]) + " - Roblox";
-    const avatar = () => window.RSOwnAvatar({ host, body, send, el, okImg, empty, why, recall, remember, whenNear, done: () => { drawn = true; } });
-    const ctx = { uid, body, send, el, okImg, empty, why, recall, remember, card, num, slug, orig: origUrl(), done: () => { drawn = true; } };
+    const ctx = { uid, host, body, send, el, okImg, empty, why, recall, remember, whenNear, card, num, slug, orig: origUrl(), done: () => { drawn = true; } };
+    const avatar = () => window.RSOwnAvatar(ctx);
     ({ charts, catalog, inv: inventory, comms: communities, avatar,
       item: () => window.RSOwnItem.item(ctx, ID, BUNDLE), group: () => window.RSOwnItem.group(ctx, ID), search: () => window.RSOwnItem.search(ctx, ID, (low.get("keyword") || "").slice(0, 50)) })[KIND]();
     // jamais de chargement sans fin : sans rien au bout de 9 s, la page de Roblox reprend la place
