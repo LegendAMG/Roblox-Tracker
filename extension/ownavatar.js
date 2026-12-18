@@ -19,27 +19,28 @@
 
   const CSS = `
     .av{display:grid;grid-template-columns:minmax(300px,420px) minmax(0,1fr);gap:20px;align-items:start}
-    .left{position:sticky;top:56px;min-width:0;max-height:calc(100vh - 64px);overflow:auto;scrollbar-width:thin}
+    .left{position:sticky;top:56px;min-width:0;max-height:calc(100vh - 64px);overflow:auto;scrollbar-width:thin;--bg:var(--rs-bg,#232527);--fg:var(--rs-fg,#f2f4f5);--bd:var(--rs-bd,#3a3d40);--hv2:var(--rs-hv2,#393b3d);--mut:var(--rs-mut,#9a9c9e)}
     @media(max-width:1000px){.av{grid-template-columns:1fr}.left{position:static;max-height:none}}
-    .bar{border-radius:14px;background:var(--rs-ac,var(--rs-hv2,#393b3d));color:var(--rs-acfg,#fff);margin:0 0 14px;overflow:hidden}
-    .top{display:flex;gap:0;overflow-x:auto;scrollbar-width:none}.top::-webkit-scrollbar{display:none}
-    .top button{all:unset;box-sizing:border-box;cursor:pointer;flex:none;padding:13px 20px 10px;font-weight:700;font-size:15px;border-bottom:3px solid transparent;opacity:.85}
-    .top button:hover{opacity:1}.top button.on{opacity:1;border-bottom-color:currentColor}.top button:focus-visible{outline:2px solid #8fb0ff;outline-offset:-3px}
-    .sub{display:flex;flex-direction:column;gap:2px;padding:6px 12px 10px;border-top:1px solid color-mix(in srgb,currentColor 18%,transparent)}
-    .sg{display:flex;flex-wrap:wrap;gap:2px 6px;align-items:center}
-    .sg>span{width:130px;flex:none;font-size:12px;font-weight:800;opacity:.6;padding-left:8px}
-    .sub button{all:unset;cursor:pointer;padding:5px 10px;border-radius:7px;font-size:13px;font-weight:700;opacity:.85}
-    .sub button:hover{opacity:1;background:color-mix(in srgb,currentColor 12%,transparent)}.sub button.on{opacity:1;background:color-mix(in srgb,currentColor 20%,transparent)}
-    .sub button:focus-visible{outline:2px solid #8fb0ff}
+    /* mêmes boutons, mêmes cartes et mêmes panneaux que notre page d'accueil */
+    .b{min-height:38px;padding:0 16px;border-radius:10px;font-weight:800;font-size:12.5px;justify-content:center;background:var(--rs-bg,#232527);border:1px solid var(--rs-bd,#3a3d40)}
+    .b:hover{background:var(--rs-hv2,#393b3d)}
+    .b.on{background:var(--rs-fg,#f2f4f5);color:var(--rs-bg,#16181a);border-color:transparent}
+    input.q{min-height:38px;border-radius:10px;font-weight:700;font-size:12.5px;background:var(--rs-bg,#232527);border:1px solid var(--rs-bd,#3a3d40)}
+    .bar{margin:0 0 14px;padding:14px 16px;border-radius:16px;background:color-mix(in srgb,var(--rs-bg,#16181a) 90%,transparent);border:1px solid var(--rs-bd,#3a3d40)}
+    .top{display:flex;flex-wrap:wrap;gap:8px}
+    .sub{display:flex;flex-direction:column;gap:8px;margin:12px 0 0;padding:12px 0 0;border-top:1px solid var(--rs-bd,#3a3d40)}
+    .sg{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+    .sg>span{width:150px;flex:none;font-size:12px;font-weight:800;color:var(--rs-mut,#9a9c9e)}
+    .sub .b{min-height:32px;padding:0 12px}
     .tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 12px}
-    .grid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr))!important;gap:12px 10px!important}
-    button.c{all:unset;box-sizing:border-box;display:block;cursor:pointer;min-width:0;width:100%;content-visibility:auto;contain-intrinsic-size:auto 150px}
-    button.c .im{display:block;position:relative;width:100%;aspect-ratio:1;border-radius:9px;overflow:hidden;background:var(--rs-hv,#2a2c2e)}
+    .grid{grid-template-columns:repeat(auto-fill,minmax(136px,1fr))!important;gap:12px!important}
+    button.c{all:unset;box-sizing:border-box;display:block;cursor:pointer;min-width:0;width:100%;border-radius:14px;background:var(--rs-hv,#2a2c2e);border:1px solid var(--rs-bd,#3a3d40);overflow:hidden;content-visibility:auto;contain-intrinsic-size:auto 190px}
+    button.c:hover{border-color:var(--rs-mut,#9a9c9e)}button.c:focus-visible{outline:2px solid #8fb0ff}
+    button.c .im{display:block;position:relative;width:100%;aspect-ratio:1;background:var(--rs-hv2,#393b3d)}
     button.c .im img{display:block;width:100%;height:100%;object-fit:cover}
-    button.c:hover .im{background:var(--rs-hv2,#393b3d)}button.c:focus-visible .im{outline:2px solid #8fb0ff}
-    button.c b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;overflow:hidden;padding:6px 2px 0;font-size:12px;line-height:1.25;font-weight:700}
-    button.c.on .im{box-shadow:inset 0 0 0 2px var(--rs-fg,#fff)}
-    button.c.on .im::after{content:"✓";position:absolute;right:5px;top:5px;width:20px;height:20px;border-radius:10px;background:var(--rs-fg,#fff);color:var(--rs-bg,#111);font:800 13px/20px Arial;text-align:center}
+    button.c b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word;padding:9px 10px 10px;font-size:13px;line-height:1.25;font-weight:800;min-height:calc(2.5em + 19px)}
+    button.c.on{border-color:#02b757}
+    button.c.on .im::after{content:"✓";position:absolute;right:6px;top:6px;width:22px;height:22px;border-radius:11px;background:#02b757;color:#fff;font:800 14px/22px Arial;text-align:center}
     button.c.wait{opacity:.45;cursor:progress}
     .cell{position:relative;min-width:0}
     .x{all:unset;cursor:pointer;position:absolute;right:4px;top:4px;width:18px;height:18px;border-radius:9px;background:rgba(0,0,0,.75);color:#fff;font:700 12px/18px Arial;text-align:center;z-index:1}
@@ -63,17 +64,6 @@
     let state = null, ti = 0, cat = NAV[0][1][0][1], busy = false, token = 0;
     let items = [], cursor = "", loading = false, filter = "", outfits = null, outNext = "";
 
-    // la couleur de la barre est celle de ton thème (l'en-tête de Roblox)
-    const lumOf = (c) => { const m = /\d+(\.\d+)?/g, v = (String(c).match(m) || []).map(Number); return v.length < 3 ? 0 : (0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]) / 255; };
-    function accent() {
-      const h = document.getElementById("header");
-      const c = h ? getComputedStyle(h).backgroundColor : "";
-      const a = (String(c).match(/[\d.]+/g) || []).map(Number);
-      if (a.length < 3 || (a.length > 3 && a[3] < 0.5)) return;
-      host.style.setProperty("--rs-ac", c);
-      host.style.setProperty("--rs-acfg", lumOf(c) < 0.55 ? "#fff" : "#16181a");
-    }
-    accent(); setTimeout(accent, 1500); setTimeout(accent, 5000);
 
     // l'aperçu 3D cherche « UserAvatar » dans la page : il est posé ici, hors de la partie isolée
     const thumb = el("img", { alt: "", style: "display:none;width:100%;border-radius:12px;background:#2a2c2e" });
@@ -141,10 +131,10 @@
 
     // ---------- barre des catégories ----------
     function paintBar() {
-      top.replaceChildren(...NAV.map(([name], i) => el("button", { type: "button", class: i === ti ? "on" : false, onclick: () => { if (i !== ti) { ti = i; cat = NAV[i][1][0][1]; paintBar(); view(); } } }, t(name))));
+      top.replaceChildren(...NAV.map(([name], i) => el("button", { type: "button", class: "b" + (i === ti ? " on" : ""), onclick: () => { if (i !== ti) { ti = i; cat = NAV[i][1][0][1]; paintBar(); view(); } } }, t(name))));
       const rows = [], groups = new Map();
       for (const [name, c, g] of NAV[ti][1]) {
-        const b = el("button", { type: "button", class: c === cat ? "on" : false, onclick: () => { cat = c; paintBar(); view(); } }, t(name));
+        const b = el("button", { type: "button", class: "b" + (c === cat ? " on" : ""), onclick: () => { cat = c; paintBar(); view(); } }, t(name));
         if (!g) { rows.push(b); continue; }
         if (!groups.has(g)) { const row = el("div", { class: "sg" }, el("span", {}, t(g))); groups.set(g, row); rows.push(row); }
         groups.get(g).append(b);

@@ -746,12 +746,12 @@
     root.innerHTML = `<style>
       :host{all:initial}
       *{box-sizing:border-box}
-      .box{font:12px/1.4 "Builder Sans",Arial,sans-serif;color:var(--fg,#f2f4f5);background:var(--bg,#1c1e20);border:1px solid var(--bd,#3a3d40);border-radius:12px;overflow:hidden}
+      .box{font:12px/1.4 "Builder Sans",Arial,sans-serif;color:var(--fg,#f2f4f5);background:var(--bg,#1c1e20);border:1px solid var(--bd,#3a3d40);border-radius:16px;overflow:hidden}
       .top{display:flex;gap:8px;align-items:center;padding:8px 10px}
       .top b{flex:1;font-size:13px}
       .box{width:100%;min-width:0}
       .top b{white-space:nowrap}
-      .top button{white-space:nowrap;font-size:11px;padding:4px 8px}
+      .top button{white-space:nowrap}
       .stage{position:relative;height:400px;background:#111;touch-action:none}
       canvas{display:block;width:100%;height:100%;outline:none;cursor:grab}
       canvas:active{cursor:grabbing}
@@ -759,10 +759,10 @@
       .chip.on{opacity:1}
       .hint{position:absolute;left:0;right:0;bottom:6px;text-align:center;color:#fff;font-size:11px;text-shadow:0 1px 3px #000;pointer-events:none}
       .bar{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;align-items:center}
-      button,select{all:unset;box-sizing:border-box;cursor:pointer;background:var(--hv2,#393b3d);color:var(--fg,#f2f4f5);padding:4px 10px;border-radius:8px;font-weight:600;font-size:12px}
+      button,select{all:unset;box-sizing:border-box;cursor:pointer;background:var(--bg,#232527);color:var(--fg,#f2f4f5);border:1px solid var(--bd,#3a3d40);padding:6px 12px;border-radius:10px;font-weight:800;font-size:12.5px}
       select{padding-right:6px}
-      button:hover,select:hover{filter:brightness(1.2)}
-      button.on{background:#335fff;color:#fff}
+      button:hover,select:hover{background:var(--hv2,#393b3d)}
+      button.on{background:var(--fg,#f2f4f5);color:var(--bg,#16181a);border-color:transparent}
       .sm{color:var(--mut,#9a9c9e);font-size:11px;padding:0 10px 8px}
       .err{color:#ffb86b}
       .draft{border-top:1px solid var(--bd,#3a3d40);padding:0 10px}
