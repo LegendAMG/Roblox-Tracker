@@ -221,6 +221,8 @@
 
   // ---------- mise en place ----------
   function mount() {
+    // React peut retirer notre menu quand il reprend la page : on le remet
+    if (host && !host.isConnected) { host = null; root = null; box = null; drawn = ""; }
     if (host || !document.body || C.off || !(C.items && C.items.length) || !myId()) return;
     // pages récentes de Roblox (éditeur d'avatar) : React reprend toute la page, on attend qu'il ait fini
     // (sauf quand le menu de Roblox est déjà complet : il ne bougera plus)

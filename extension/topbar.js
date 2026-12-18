@@ -218,6 +218,8 @@
     if (C.off) { if (host) host.style.display = "none"; for (const k in SLOTS) html.classList.remove("rs-t-" + k); return; }
     const uid = myId();
     if (!uid || !document.body) return;
+    // React peut retirer notre barre quand il reprend la page : on la remet
+    if (host && !host.isConnected) { host = null; root = null; layer = null; ui = {}; }
     if (!loaded && !document.getElementById("content") && !(document.querySelector("#navbar-settings button") && document.querySelector("#navbar-search-input"))) return; // les bords arrivent avec le centre de la page
     const found = readOriginals();
     // barre de Roblox à moitié construite : ses places vont encore bouger, on garde celles de la dernière visite
