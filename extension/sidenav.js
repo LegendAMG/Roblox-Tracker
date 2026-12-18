@@ -15,7 +15,8 @@
   let style = null, host = null, root = null, box = null, orig = null, origWatch = null, domWatch = null, loaded = false, syncT = 0, drawn = "";
 
   const meta = () => document.querySelector('meta[name="user-data"]');
-  const myId = () => { const m = meta(); return m ? Number(m.getAttribute("data-userid")) || 0 : 0; };
+  // la page Avatar de Roblox n'a pas la balise « user-data » : on reprend l'identifiant vu sur les autres pages (si on est bien connecté)
+  const myId = () => { const m = meta(); const id = m ? Number(m.getAttribute("data-userid")) || 0 : 0; return id || (document.body && document.body.classList.contains("logged-in") && C.user && Number(C.user.id)) || 0; };
   const okImg = (u) => typeof u === "string" && /^https:\/\/[a-z0-9.-]+\.(rbxcdn\.com|roblox\.com)\//i.test(u);
   const pathOf = (href) => { try { const u = new URL(href, location.origin); return u.origin === location.origin ? u.pathname.replace(/^\/(en|fr|de|es|pt|it|ja|ko|zh|id|ru|tr|pl|th|vi|ar)(-[a-z]{2})?(?=\/)/i, "").replace(/\/+$/, "") || "/" : u.href; } catch (e) { return ""; } };
 
@@ -222,8 +223,10 @@
   function mount() {
     if (host || !document.body || C.off || !(C.items && C.items.length) || !myId()) return;
     // pages récentes de Roblox (éditeur d'avatar) : React reprend toute la page, on attend qu'il ait fini
-    if (!loaded && (document.getElementById("__next") || /\/my\/avatar/i.test(location.pathname))) return;
-    if (!loaded && !document.getElementById("content")) return;
+    // (sauf quand le menu de Roblox est déjà complet : il ne bougera plus)
+    const built = document.querySelectorAll(".left-nav nav li").length >= 6;
+    if (!loaded && !built && (document.getElementById("__next") || /\/my\/avatar/i.test(location.pathname))) return;
+    if (!loaded && !built && !document.getElementById("content")) return;
     host = el("div", { id: "rsuivi-side" });
     host.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;z-index:1001";
     root = host.attachShadow({ mode: "open" });

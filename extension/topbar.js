@@ -33,7 +33,8 @@
   let host = null, root = null, layer = null, ui = {}, loaded = false, syncT = 0, watch = null, domWatch = null, watched = null, pending = "";
 
   const meta = () => document.querySelector('meta[name="user-data"]');
-  const myId = () => { const m = meta(); return m ? Number(m.getAttribute("data-userid")) || 0 : 0; };
+  // la page Avatar de Roblox n'a pas la balise « user-data » : on reprend l'identifiant vu sur les autres pages (si on est bien connecté)
+  const myId = () => { const m = meta(); const id = m ? Number(m.getAttribute("data-userid")) || 0 : 0; return id || (document.body && document.body.classList.contains("logged-in") && Number(C.uid)) || 0; };
   const okImg = (u) => typeof u === "string" && /^https:\/\/[a-z0-9.-]+\.(rbxcdn\.com|roblox\.com)\//i.test(u);
   const widthKey = () => String(window.innerWidth);
   function el(tag, attrs, ...kids) {
@@ -217,7 +218,7 @@
     if (C.off) { if (host) host.style.display = "none"; for (const k in SLOTS) html.classList.remove("rs-t-" + k); return; }
     const uid = myId();
     if (!uid || !document.body) return;
-    if (!loaded && !document.getElementById("content")) return; // les bords arrivent avec le centre de la page
+    if (!loaded && !document.getElementById("content") && !(document.querySelector("#navbar-settings button") && document.querySelector("#navbar-search-input"))) return; // les bords arrivent avec le centre de la page
     const found = readOriginals();
     // barre de Roblox à moitié construite : ses places vont encore bouger, on garde celles de la dernière visite
     const complete = loaded || !!(found.seen.gear && found.seen.search);
@@ -239,7 +240,7 @@
     const slots = (C.byW && C.byW[w]) || null;
     if (!slots) return;
     // pages récentes de Roblox (éditeur d'avatar) : React reprend toute la page, on attend qu'il ait fini
-    if (!host && !loaded && (document.getElementById("__next") || /\/my\/avatar/i.test(location.pathname))) return;
+    if (!host && !loaded && !complete && (document.getElementById("__next") || /\/my\/avatar/i.test(location.pathname))) return;
     if (!host) build();
     host.style.display = "";
     layer.style.color = C.color || "#f7f7f8";
