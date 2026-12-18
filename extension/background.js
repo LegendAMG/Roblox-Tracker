@@ -2016,7 +2016,7 @@ async function pgGroup(id) {
 }
 // membres d'une communauté, par rôle (lecture seule)
 async function pgGroupMembers(id, roleId, cursor) {
-  const d = await api(`https://groups.roblox.com/v1/groups/${id}/roles/${roleId}/users?limit=36&sortOrder=Asc` + (cursor ? "&cursor=" + encodeURIComponent(String(cursor).slice(0, 500)) : ""));
+  const d = await api(`https://groups.roblox.com/v1/groups/${id}/roles/${roleId}/users?limit=50&sortOrder=Asc` + (cursor ? "&cursor=" + encodeURIComponent(String(cursor).slice(0, 500)) : ""));
   const rows = (d.data || []).filter((x) => x.userId);
   const heads = await iconsFor("users/avatar-headshot", "userIds", rows.map((x) => x.userId), "150x150");
   return { next: d.nextPageCursor || "", items: rows.map((x) => ({ id: x.userId, n: x.displayName || x.username || "", user: x.username || "", verified: !!x.hasVerifiedBadge, i: heads[x.userId] || "" })) };

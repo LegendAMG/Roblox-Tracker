@@ -45,6 +45,7 @@
     @media(max-width:900px){.gs{flex-direction:column}.gl{position:static;width:100%;max-height:220px}}
   `;
   const style = (el) => el("style", {}, CSS);
+  const short = (n) => (n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace(/\.0$/, "") + "M" : n >= 1000 ? (n / 1000).toFixed(n >= 1e4 ? 0 : 1).replace(/\.0$/, "") + "K" : String(n));
   const day = (v) => (v ? new Date(v).toLocaleDateString(RS.locale(), { day: "numeric", month: "short", year: "numeric" }) : "");
 
   // ---------- fiche d'un objet ----------
@@ -134,7 +135,7 @@
     let mine = [];
     const row = (g) => el("a", { href: "/communities/" + g.id + "/" + slug(g.n), class: g.id === id ? "on" : false, title: g.n },
       okImg(g.i) ? el("img", { src: g.i, alt: "", loading: "lazy" }) : el("i"),
-      el("span", {}, el("b", {}, g.n + (g.v ? " ✔" : "")), el("small", {}, num(g.m || 0) + " " + t("membres") + (g.own ? " · " + t("Propriétaire") : ""))));
+      el("span", {}, el("b", {}, g.n + (g.v ? " ✔" : "")), el("small", {}, short(g.m || 0) + " " + t("membres") + (g.own ? " · " + t("Propriétaire") : ""))));
     function list() {
       const word = find.value.trim().toLowerCase();
       const all = mine.filter((g) => !word || g.n.toLowerCase().includes(word));
