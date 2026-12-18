@@ -25,6 +25,19 @@
     .gs{display:flex;gap:18px;align-items:flex-start}.gs>.gm{flex:1 1 0;min-width:0}
     .gl{flex:none;width:240px;position:sticky;top:56px;max-height:calc(100vh - 70px);overflow:auto;scrollbar-width:thin;display:flex;flex-direction:column;gap:4px}
     .gl input{flex:none;margin:0 0 6px}
+    .gl h3{margin:0 0 6px;font-size:19px;font-weight:800}.gl h4{margin:10px 8px 2px;font-size:12px;font-weight:800;color:var(--rs-mut,#9a9c9e)}
+    .gl a span{display:flex;flex-direction:column;min-width:0}.gl a span b{font-size:13px;font-weight:800;overflow:hidden;text-overflow:ellipsis}.gl a span small{font-size:11px;font-weight:600;color:var(--rs-mut,#9a9c9e);overflow:hidden;text-overflow:ellipsis}
+    .gl a.b{justify-content:center;margin:10px 0 2px;padding:0 16px;min-height:38px;border-radius:10px;font-weight:800;font-size:12.5px;background:var(--rs-bg,#232527);border:1px solid var(--rs-bd,#3a3d40)}
+    .tags{margin:8px 0 0}
+    .bio{margin:0 0 4px;max-width:760px}.bio.cut{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+    .lnk{all:unset;cursor:pointer;font-weight:800;font-size:13px;margin:0 0 12px;color:var(--rs-fg,#f2f4f5);text-decoration:underline}
+    .gtabs{display:flex;gap:4px;margin:10px 0 16px;border-bottom:1px solid var(--rs-bd,#3a3d40)}
+    .gt{all:unset;cursor:pointer;padding:10px 18px;font-weight:800;font-size:14px;color:var(--rs-mut,#9a9c9e);border-bottom:2px solid transparent;margin-bottom:-1px}
+    .gt:hover{color:var(--rs-fg,#f2f4f5)}.gt.on{color:var(--rs-fg,#f2f4f5);border-bottom-color:var(--rs-fg,#f2f4f5)}
+    .pay{display:flex;flex-direction:column;gap:6px}
+    .pay a{display:flex;align-items:center;gap:12px;padding:8px 12px;border-radius:12px;background:var(--rs-hv,#2a2c2e);border:1px solid var(--rs-bd,#3a3d40)}
+    .pay a:hover{border-color:var(--rs-mut,#9a9c9e)}.pay img,.pay i{width:40px;height:40px;border-radius:50%;flex:none;background:var(--rs-hv2,#393b3d)}
+    .pay span{flex:1;min-width:0;display:flex;flex-direction:column}.pay b{font-weight:800}.pay small{color:var(--rs-mut,#9a9c9e);font-size:12px}.pay em{font-style:normal;font-weight:800}
     .gl a{display:flex;flex:none;gap:10px;align-items:center;padding:6px 8px;border-radius:10px;font-weight:700}
     .gl a:hover{background:var(--rs-hv,#2a2c2e)}.gl a.on{background:var(--rs-hv2,#393b3d)}
     .gl a img,.gl a i{width:34px;height:34px;border-radius:8px;flex:none;background:var(--rs-hv2,#393b3d)}
@@ -114,17 +127,25 @@
     const { uid, body, send, el, okImg, empty, why, recall, remember, done, num, slug, orig, card } = ctx;
     const box = el("div", { class: "gm" }), side = el("nav", { class: "gl", hidden: true }), key = "group:" + id;
     body.replaceChildren(style(el), el("div", { class: "gs" }, side, box));
+    let data = null, tab = "home", more = false;
+    const base = "/communities/" + id + "/" + (location.pathname.split("/")[3] || "x");
     // tes communautés sur le côté : « Communautés » chez Roblox ouvre directement l'une d'elles
     const find = el("input", { class: "q", type: "search", placeholder: t("Filtrer mes communautés") }), links = el("div", { class: "gl-list", style: "display:contents" });
     let mine = [];
+    const row = (g) => el("a", { href: "/communities/" + g.id + "/" + slug(g.n), class: g.id === id ? "on" : false, title: g.n },
+      okImg(g.i) ? el("img", { src: g.i, alt: "", loading: "lazy" }) : el("i"),
+      el("span", {}, el("b", {}, g.n + (g.v ? " ✔" : "")), el("small", {}, num(g.m || 0) + " " + t("membres") + (g.own ? " · " + t("Propriétaire") : ""))));
     function list() {
       const word = find.value.trim().toLowerCase();
-      links.replaceChildren(...mine.filter((g) => !word || g.n.toLowerCase().includes(word)).map((g) => el("a", { href: "/communities/" + g.id + "/" + slug(g.n), class: g.id === id ? "on" : false, title: g.n },
-        okImg(g.i) ? el("img", { src: g.i, alt: "", loading: "lazy" }) : el("i"), el("span", {}, g.n))));
+      const all = mine.filter((g) => !word || g.n.toLowerCase().includes(word));
+      const main = all.filter((g) => g.main), rest = all.filter((g) => !g.main).sort((x, y) => (y.own - x.own) || x.n.localeCompare(y.n));
+      links.replaceChildren(...(main.length ? [el("h4", {}, t("Principale")), ...main.map(row)] : []), ...(rest.length ? [el("h4", {}, t("Mes communautés")), ...rest.map(row)] : []));
       side.hidden = !mine.length;
     }
     find.addEventListener("input", list);
-    side.append(find, links, el("a", { href: "/search/communities?keyword=" }, el("span", {}, t("Découvrir d'autres communautés"))));
+    side.append(el("h3", {}, t("Communautés")), find, links,
+      el("a", { class: "b", href: "/communities/create" }, t("Créer une communauté")),
+      el("a", { href: "/search/communities?keyword=" }, el("span", {}, t("Découvrir d'autres communautés"))));
     async function loadMine() {
       if (!uid) return;
       const k = "comms:" + uid, old = recall(k);
@@ -135,27 +156,106 @@
       if (!old || JSON.stringify(old.groups) !== JSON.stringify(r.groups)) { mine = r.groups; list(); }
     }
     loadMine();
-    function paint(x) {
+
+    // ----- onglets : Accueil (annonce, jeux, paiements, liens, alliés), Posts (forum de Roblox), Boutique, Membres
+    const pane = el("div", { class: "gp" });
+    function tabs() {
+      const t1 = (k, label) => el("button", { type: "button", class: "gt" + (tab === k ? " on" : ""), onclick: () => { if (tab !== k) { tab = k; tabs(); show(); } } }, label);
+      return el("div", { class: "gtabs" }, t1("home", t("Accueil")),
+        el("a", { class: "gt", href: orig.replace(/#.*$/, "") + "#!/forums", title: t("Le forum reste sur la page de Roblox") }, "Posts ↗"),
+        t1("store", t("Boutique")), t1("members", t("Membres")));
+    }
+    const tabBar = el("div");
+    function show() {
+      tabBar.replaceChildren(tabs());
+      if (!data) return;
+      if (tab === "store") return store();
+      if (tab === "members") return members();
+      home();
+    }
+    const pct = (g) => (g.like >= 0 ? "👍 " + g.like + "%  " : "") + "👤 " + num(g.playing || 0);
+    function home() {
+      const x = data;
+      pane.replaceChildren(
+        el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Annonces"))),
+          x.shout ? [el("div", { class: "txt" }, x.shout), el("div", { class: "by" }, x.shoutBy + (x.shoutAt ? " · " + day(x.shoutAt) : ""))] : el("div", { class: "by" }, t("Pas encore d'annonce."))),
+        x.games.length ? el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Expériences"))), el("div", { class: "grid" }, x.games.map((g) => card("/games/" + g.p + "/" + slug(g.n), g.i, g.n, pct(g) + " · " + num(g.visits) + " " + t("visites"))))) : "",
+        x.pay && x.pay.length ? el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Paiements"))),
+          el("div", { class: "pay" }, x.pay.map((p) => el("a", { href: "/users/" + p.id + "/profile" }, okImg(p.i) ? el("img", { src: p.i, alt: "" }) : el("i"),
+            el("span", {}, el("b", {}, p.n), p.role ? el("small", {}, p.role) : false), el("em", {}, p.pct + "%"))))) : "",
+        x.links && x.links.length ? el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Liens"))),
+          el("div", { class: "chips" }, x.links.map((l) => el("a", { class: "b", href: l.u, target: "_blank", rel: "noopener noreferrer" }, (l.t || l.u.replace(/^https?:\/\//, "").slice(0, 30)) + " ↗")))) : "",
+        x.allies && x.allies.length ? el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Alliés"))),
+          el("div", { class: "grid" }, x.allies.map((g) => card("/communities/" + g.id + "/" + slug(g.n), g.i, g.n, num(g.m) + " " + t("membres"))))) : "");
+    }
+    // boutique : les objets de la communauté, avec « Voir plus »
+    function store() {
+      const grid = el("div", { class: "grid" }), foot = el("div"), sec = el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Boutique"))), grid, foot);
+      pane.replaceChildren(sec);
+      let cursor = "", busy = false;
+      const price = (x) => (x.price === 0 ? t("Gratuit") : x.price == null ? t("Hors vente") : "R$ " + num(x.price));
+      async function next() {
+        if (busy) return;
+        busy = true; foot.replaceChildren(el("div", { class: "by" }, t("Chargement…")));
+        const r = await send({ type: "page:catalog", groupId: id, sortType: 3, sales: 1, cursor });
+        busy = false;
+        if (tab !== "store") return;
+        if (!r.ok) { foot.replaceChildren(empty(t("La boutique n'a pas pu être chargée.") + why(r), () => { foot.replaceChildren(); next(); })); return; }
+        cursor = r.next;
+        grid.append(...r.items.map((x) => card((x.bundle ? "/bundles/" : "/catalog/") + x.id + "/" + slug(x.n), x.i, x.n, "", { price: price(x), tag: x.limited ? "LIMITED" : "" })));
+        foot.replaceChildren(!grid.childElementCount ? empty(t("Aucun objet en vente dans cette communauté.")) : cursor ? el("button", { class: "b", type: "button", onclick: next }, t("Voir plus")) : "");
+      }
+      next();
+    }
+    // membres, par rôle
+    function members() {
+      const roles = data.roles || [];
+      const grid = el("div", { class: "grid" }), foot = el("div");
+      const pick = el("select", { "aria-label": t("Rôle") }, roles.map((r) => el("option", { value: r.id }, r.n + " (" + num(r.m) + ")")));
+      pane.replaceChildren(el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Membres")), pick), grid, foot));
+      if (!roles.length) { foot.replaceChildren(empty(t("Aucun membre à afficher."))); return; }
+      let cursor = "", busy = false, token = 0;
+      async function next(fresh) {
+        if (busy && !fresh) return;
+        const mineT = fresh ? ++token : token;
+        if (fresh) { grid.replaceChildren(); cursor = ""; }
+        busy = true; foot.replaceChildren(el("div", { class: "by" }, t("Chargement…")));
+        const r = await send({ type: "page:gmembers", id, role: Number(pick.value), cursor });
+        if (mineT !== token) return;
+        busy = false;
+        if (!r.ok) { foot.replaceChildren(empty(t("Les membres n'ont pas pu être chargés.") + why(r), () => next(true))); return; }
+        cursor = r.next;
+        grid.append(...r.items.map((m) => card("/users/" + m.id + "/profile", m.i, m.n + (m.verified ? " ✔" : ""), "@" + m.user)));
+        foot.replaceChildren(!grid.childElementCount ? empty(t("Aucun membre à afficher.")) : cursor ? el("button", { class: "b", type: "button", onclick: () => next(false) }, t("Voir plus")) : "");
+      }
+      pick.addEventListener("change", () => next(true));
+      next(true);
+    }
+
+    function paint() {
+      const x = data;
       document.title = x.n + " - Roblox";
+      const bio = x.desc || "";
+      const long = bio.length > 160 || bio.split("\n").length > 3;
+      const bioEl = el("div", { class: "txt bio" + (long && !more ? " cut" : "") }, bio || t("Pas encore de description."));
       box.replaceChildren(
         el("div", { class: "gh" }, okImg(x.i) ? el("img", { src: x.i, alt: "" }) : false,
           el("div", {}, el("h1", {}, x.n + (x.verified ? " ✔" : "")),
-            el("div", { class: "by" }, num(x.members) + " " + t("membres") + " · " + (x.open ? t("Ouverte à tous") : t("Sur demande")),
-              x.ownerId ? [" · " + t("Propriétaire") + " ", el("a", { href: "/users/" + x.ownerId + "/profile" }, x.owner)] : [],
-              x.role ? " · " + t("Ton rôle") + " : " + x.role : "")),
-          el("a", { class: "b" + (x.role ? "" : " buy"), href: orig }, x.role ? t("Forum, annonces, boutique") : t("Rejoindre sur Roblox"))),
-        x.shout ? el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Annonce"))), el("div", { class: "txt" }, x.shout), el("div", { class: "by" }, x.shoutBy + (x.shoutAt ? " · " + day(x.shoutAt) : ""))) : "",
-        x.desc ? el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("À propos"))), el("div", { class: "txt" }, x.desc)) : "",
-        x.games.length ? el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Jeux"))), el("div", { class: "grid" }, x.games.map((g) => card("/games/" + g.p + "/" + slug(g.n), g.i, g.n, "👤 " + num(g.visits) + " " + t("visites"))))) : "");
+            el("div", { class: "by" }, x.ownerId ? [t("Par") + " ", el("a", { href: "/users/" + x.ownerId + "/profile" }, x.owner)] : ""),
+            el("div", { class: "tags" }, el("span", { class: "tag" }, num(x.members) + " " + t("membres")), el("span", { class: "tag" }, x.open ? t("Ouverte à tous") : t("Sur demande")), x.role ? el("span", { class: "tag" }, x.role) : false)),
+          x.role ? false : el("a", { class: "b buy", href: orig }, t("Rejoindre sur Roblox"))),
+        bioEl, long ? el("button", { class: "lnk", type: "button", onclick: () => { more = !more; paint(); } }, more ? t("moins") : t("plus")) : "",
+        tabBar, pane);
+      show();
     }
     async function load() {
       const old = recall(key);
-      if (old) { done(); paint(old); } else box.replaceChildren(el("div", { class: "grid" }, Array.from({ length: 6 }, () => el("div", { class: "sk" }))));
+      if (old) { done(); data = old; paint(); } else box.replaceChildren(el("div", { class: "grid" }, Array.from({ length: 6 }, () => el("div", { class: "sk" }))));
       const r = await send({ type: "page:group", id });
       done();
       if (!r.ok) { if (!old) box.replaceChildren(empty(t("Cette communauté n'a pas pu être chargée.") + why(r), load)); return; }
       remember(key, r);
-      paint(r);
+      if (!old || JSON.stringify(old) !== JSON.stringify(Object.assign({}, r, { ok: old.ok }))) { data = r; paint(); }
     }
     load();
   }

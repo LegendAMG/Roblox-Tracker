@@ -1827,7 +1827,11 @@ async function pgCreator(name) {
 }
 async function pgCatalog(q) {
   const u = new URL("https://catalog.roblox.com/v2/search/items/details");
-  if (String(q.creator || "").trim()) {
+  const gid = Number(q.groupId);
+  if (Number.isSafeInteger(gid) && gid > 0) {
+    u.searchParams.set("creatorType", 2);
+    u.searchParams.set("creatorTargetId", gid);
+  } else if (String(q.creator || "").trim()) {
     const c = await pgCreator(q.creator);
     if (!c) return { next: "", items: [], creatorMissing: true };
     u.searchParams.set("creatorType", c.type);
@@ -1908,10 +1912,14 @@ async function pgInventory(uid, cat, cursor) {
   }
 }
 async function pgCommunities(uid) {
-  const d = await api(`https://groups.roblox.com/v1/users/${uid}/groups/roles`);
+  const [d, prim] = await Promise.all([
+    api(`https://groups.roblox.com/v1/users/${uid}/groups/roles`),
+    api(`https://groups.roblox.com/v1/users/${uid}/groups/primary/role`).catch(() => null),
+  ]);
   const rows = (d.data || []).filter((x) => x.group);
   const icons = await iconsFor("groups/icons", "groupIds", rows.map((x) => x.group.id), "150x150");
-  return { groups: rows.map((x) => ({ id: x.group.id, n: x.group.name || "", m: x.group.memberCount || 0, v: !!x.group.hasVerifiedBadge, role: (x.role && x.role.name) || "", i: icons[x.group.id] || "" })) };
+  const main = prim && prim.group && prim.group.id ? prim.group.id : 0;
+  return { groups: rows.map((x) => ({ id: x.group.id, n: x.group.name || "", m: x.group.memberCount || 0, v: !!x.group.hasVerifiedBadge, role: (x.role && x.role.name) || "", own: !!(x.role && x.role.rank === 255), main: x.group.id === main, i: icons[x.group.id] || "" })) };
 }
 
 // ---------- fiche d'un objet, page d'une communauté, recherche ----------
@@ -1961,7 +1969,33 @@ async function pgGroup(id) {
   ]);
   if (!g || !g.id) throw new Error(L("introuvable", "not found"));
   const rows = ((games && games.data) || []).filter((x) => x.id && x.rootPlace);
-  const thumbs = await iconsFor("games/icons", "universeIds", rows.map((x) => x.id), "256x256");
+  const ids = rows.map((x) => x.id).slice(0, 50).join(",");
+  const soft = (p) => p.catch(() => null);
+  const [thumbs, votes, live, pay, links, allies, roleList] = await Promise.all([
+    iconsFor("games/icons", "universeIds", rows.map((x) => x.id), "256x256"),
+    ids ? soft(api(`https://games.roblox.com/v1/games/votes?universeIds=${ids}`)) : null,
+    ids ? soft(api(`https://games.roblox.com/v1/games?universeIds=${ids}`)) : null,
+    soft(api(`https://groups.roblox.com/v1/groups/${id}/payouts`)),
+    soft(api(`https://groups.roblox.com/v1/groups/${id}/social-links`)),
+    soft(api(`https://groups.roblox.com/v1/groups/${id}/relationships/allies?model.startRowIndex=0&model.maxRows=12`)),
+    soft(api(`https://groups.roblox.com/v1/groups/${id}/roles`)),
+  ]);
+  const vote = {}, play = {};
+  for (const x of (votes && votes.data) || []) vote[x.id] = x;
+  for (const x of (live && live.data) || []) play[x.id] = x;
+  const payRows = ((pay && pay.data) || []).filter((x) => x.user && x.user.userId).slice(0, 12);
+  const payHeads = await iconsFor("users/avatar-headshot", "userIds", payRows.map((x) => x.user.userId), "150x150");
+  // le rôle de chacun, seulement s'ils sont peu nombreux (un appel par personne)
+  const payRole = {};
+  if (payRows.length && payRows.length <= 8) {
+    await Promise.all(payRows.map(async (x) => {
+      const r = await soft(api(`https://groups.roblox.com/v1/users/${x.user.userId}/groups/roles`));
+      const m = r && (r.data || []).find((y) => y.group && y.group.id === id);
+      if (m && m.role) payRole[x.user.userId] = m.role.name || "";
+    }));
+  }
+  const allyRows = ((allies && allies.relatedGroups) || []).filter((x) => x.id).slice(0, 12);
+  const allyIcons = allyRows.length ? await iconsFor("groups/icons", "groupIds", allyRows.map((x) => x.id), "150x150") : {};
   const mine = ((roles && roles.data) || []).find((x) => x.group && x.group.id === id);
   const shout = g.shout && g.shout.body ? g.shout : null;
   return {
@@ -1969,8 +2003,23 @@ async function pgGroup(id) {
     owner: (g.owner && (g.owner.displayName || g.owner.username)) || "", ownerId: (g.owner && g.owner.userId) || 0,
     role: (mine && mine.role && mine.role.name) || "", i: icons[id] || "",
     shout: shout ? shout.body : "", shoutBy: (shout && shout.poster && shout.poster.displayName) || "", shoutAt: (shout && shout.updated) || "",
-    games: rows.map((x) => ({ p: x.rootPlace.id, n: x.name || "", visits: x.placeVisits || 0, i: thumbs[x.id] || "" })),
+    games: rows.map((x) => {
+      const v = vote[x.id], up = (v && v.upVotes) || 0, down = (v && v.downVotes) || 0;
+      return { p: x.rootPlace.id, n: x.name || "", visits: x.placeVisits || 0, i: thumbs[x.id] || "", like: up + down ? Math.round((up / (up + down)) * 100) : -1, playing: (play[x.id] && play[x.id].playing) || 0 };
+    }),
+    pay: payRows.map((x) => ({ id: x.user.userId, n: x.user.displayName || x.user.username || "", pct: Number(x.percentage) || 0, role: payRole[x.user.userId] || "", i: payHeads[x.user.userId] || "" })),
+    links: ((links && links.data) || []).filter((x) => x.url && /^https?:\/\//i.test(x.url)).slice(0, 8).map((x) => ({ t: x.title || x.type || "", u: x.url })),
+    allies: allyRows.map((x) => ({ id: x.id, n: x.name || "", m: x.memberCount || 0, i: allyIcons[x.id] || "" })),
+    roles: ((roleList && roleList.roles) || []).filter((x) => x.id && x.rank > 0).sort((a, b) => b.rank - a.rank).map((x) => ({ id: x.id, n: x.name || "", m: x.memberCount || 0 })),
+    rank: (mine && mine.role && mine.role.rank) || 0,
   };
+}
+// membres d'une communauté, par rôle (lecture seule)
+async function pgGroupMembers(id, roleId, cursor) {
+  const d = await api(`https://groups.roblox.com/v1/groups/${id}/roles/${roleId}/users?limit=36&sortOrder=Asc` + (cursor ? "&cursor=" + encodeURIComponent(String(cursor).slice(0, 500)) : ""));
+  const rows = (d.data || []).filter((x) => x.userId);
+  const heads = await iconsFor("users/avatar-headshot", "userIds", rows.map((x) => x.userId), "150x150");
+  return { next: d.nextPageCursor || "", items: rows.map((x) => ({ id: x.userId, n: x.displayName || x.username || "", user: x.username || "", verified: !!x.hasVerifiedBadge, i: heads[x.userId] || "" })) };
 }
 async function pgSearch(kind, keyword) {
   const word = String(keyword || "").trim().slice(0, 50);
@@ -2926,6 +2975,7 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
           else if (msg.type === "page:item" && hasId) v = await pgItem(id, !!msg.bundle);
           else if (msg.type === "page:fav" && hasId) v = await pgFav(id, !!msg.bundle, !!msg.on);
           else if (msg.type === "page:group" && hasId) v = await pgGroup(id);
+          else if (msg.type === "page:gmembers" && hasId && Number.isSafeInteger(Number(msg.role)) && Number(msg.role) > 0) v = await pgGroupMembers(id, Number(msg.role), msg.cursor);
           else if (msg.type === "page:search" && (msg.kind === "users" || msg.kind === "communities")) v = await pgSearch(msg.kind, msg.keyword);
           send(v ? Object.assign({ ok: true }, v) : { ok: false, error: "bad request" });
         } catch (e) { send({ ok: false, status: e.status || 0, error: e.status ? "HTTP " + e.status : String((e && e.message) || e) }); }
