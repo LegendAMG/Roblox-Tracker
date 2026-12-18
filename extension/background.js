@@ -1804,8 +1804,36 @@ async function pgMenu() {
   const one = (c) => ({ name: c.name, tax: c.taxonomy || "" });
   return { cats: (d.categories || []).filter((c) => c.name && c.taxonomy).map((c) => Object.assign(one(c), { subs: (c.subcategories || []).filter((s) => s.name && s.taxonomy).map(one) })) };
 }
+const pgCreatorMem = new Map();
+// « Créateur » du Marketplace : un pseudo de joueur, sinon le nom d'une communauté (nom exact d'abord)
+async function pgCreator(name) {
+  const word = String(name || "").trim().slice(0, 50), key = word.toLowerCase();
+  if (word.length < 3) return null;
+  if (pgCreatorMem.has(key)) return pgCreatorMem.get(key);
+  let found = null;
+  if (/^[A-Za-z0-9_]{3,20}$/.test(word)) {
+    const d = await api("https://users.roblox.com/v1/usernames/users", { method: "POST", body: JSON.stringify({ usernames: [word], excludeBannedUsers: false }) }).catch(() => ({}));
+    const u = (d.data || [])[0];
+    if (u && u.id) found = { type: 1, id: u.id, name: u.name || word };
+  }
+  if (!found) {
+    const d = await api(`https://groups.roblox.com/v1/groups/search?keyword=${encodeURIComponent(word)}&limit=10&prioritizeExactMatch=true`).catch(() => ({}));
+    const rows = (d.data || []).filter((x) => x.id);
+    const g = rows.find((x) => String(x.name || "").toLowerCase() === key) || rows[0];
+    if (g) found = { type: 2, id: g.id, name: g.name || word };
+  }
+  if (found) pgCreatorMem.set(key, found);
+  return found;
+}
 async function pgCatalog(q) {
   const u = new URL("https://catalog.roblox.com/v2/search/items/details");
+  if (String(q.creator || "").trim()) {
+    const c = await pgCreator(q.creator);
+    if (!c) return { next: "", items: [], creatorMissing: true };
+    u.searchParams.set("creatorType", c.type);
+    u.searchParams.set("creatorTargetId", c.id);
+  }
+  if (q.unavailable) u.searchParams.set("includeNotForSale", "true");
   const int = (v, lo, hi) => (v !== "" && v != null && Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Math.trunc(Number(v)))) : null);
   u.searchParams.set("limit", "30");
   if (/^[A-Za-z0-9_-]{1,40}$/.test(q.taxonomy || "")) u.searchParams.set("taxonomy", q.taxonomy);

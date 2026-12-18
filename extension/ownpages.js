@@ -28,7 +28,7 @@
     if (mark[0] === ORIG && Date.now() - Number(mark[1]) < 20000) { sessionStorage.removeItem("rsOrig"); return; }
   } catch (e) { /* stockage bloqué */ }
   // un filtre du Marketplace qu'on ne connaît pas : on laisse sa page à Roblox
-  if (KIND === "catalog" && [...low].some(([k, v]) => !(["keyword", "taxonomy", "sorttype", "salestypefilter"].includes(k) || (k === "category" && (v === "1" || v === "All"))))) return;
+  if (KIND === "catalog" && [...low].some(([k, v]) => !(["keyword", "taxonomy", "sorttype", "salestypefilter", "creatorname", "includenotforsale"].includes(k) || (k === "category" && (v === "1" || v === "All"))))) return;
   const OPT = { charts: "ownCharts", catalog: "ownCatalog", inv: "ownInv", comms: "ownComms", avatar: "ownAvatar", item: "ownItem", group: "ownComms", search: ID === "users" ? "ownSearch" : "ownComms" }[KIND];
 
   const html = document.documentElement;
@@ -67,7 +67,8 @@
     .b.on{background:var(--rs-fg,#f2f4f5);color:var(--rs-bg,#16181a);border-color:transparent}
     .b:focus-visible,select:focus-visible,input:focus-visible,.c:focus-visible{outline:2px solid #8fb0ff;outline-offset:1px}
     select{cursor:pointer;font-weight:700}select option{background:var(--rs-bg,#232527);color:var(--rs-fg,#f2f4f5)}
-    input{min-width:0}input.q{flex:1 1 240px;max-width:460px}input.pr{width:110px}
+    input{min-width:0}input.q{flex:1 1 240px;max-width:460px}input.pr{width:110px}input.mk{width:230px}
+    .flt{gap:8px}.mut{color:var(--rs-mut,#9a9c9e);font-weight:700;align-self:center}
     .chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
     .sec{margin:0 0 16px;padding:14px 16px 16px;border-radius:16px;background:color-mix(in srgb,var(--rs-bg,#16181a) 90%,transparent);border:1px solid var(--rs-bd,#3a3d40)}
     .sec .hd{margin:0 0 10px}
@@ -169,14 +170,34 @@
     const q = {
       taxonomy: low.get("taxonomy") || "", keyword: (low.get("keyword") || "").slice(0, 60),
       sortType: Number(low.get("sorttype")) || 0, sales: Number(low.get("salestypefilter")) || 1, min: "", max: "",
+      creator: (low.get("creatorname") || "").slice(0, 50), unavailable: low.get("includenotforsale") === "true",
     };
     let menu = recall("menu"), token = 0, cursor = "", busy = false, shown = 0, check = null;
     const input = el("input", { class: "q", type: "search", placeholder: t("Chercher un objet"), maxlength: 60, value: q.keyword || false });
-    const sort = el("select", { "aria-label": t("Trier") }, [[0, t("Pertinence")], [1, t("Les plus aimés")], [2, t("Meilleures ventes")], [3, t("Plus récents")], [4, t("Prix croissant")], [5, t("Prix décroissant")]].map(([v, l]) => el("option", { value: v, selected: v === q.sortType }, l)));
+    const sort = el("select", { "aria-label": t("Trier") }, [[0, t("Pertinence")], [1, t("Les plus aimés")], [2, t("Meilleures ventes")], [3, t("Plus récents")], [5, t("Prix décroissant")], [4, t("Prix croissant")]].map(([v, l]) => el("option", { value: v, selected: v === q.sortType }, l)));
     const sales = el("select", { "aria-label": t("Type de vente") }, [[1, t("Toutes les ventes")], [2, t("Objets de collection")], [3, "Premium"]].map(([v, l]) => el("option", { value: v, selected: v === q.sales }, l)));
+    const avail = el("select", { "aria-label": t("Objets indisponibles") }, [[0, t("Indisponibles : masqués")], [1, t("Indisponibles : affichés")]].map(([v, l]) => el("option", { value: v, selected: !!v === q.unavailable }, l)));
     const min = el("input", { class: "pr", type: "number", min: 0, placeholder: t("Prix min") }), max = el("input", { class: "pr", type: "number", min: 0, placeholder: t("Prix max") });
+    const maker = el("input", { class: "pr mk", type: "search", maxlength: 50, placeholder: t("Créateur (pseudo ou communauté)"), value: q.creator || false });
+    const reset = el("button", { class: "b", type: "button", hidden: true }, t("Réinitialiser les filtres"));
+    const recents = el("div", { class: "chips" });
     const cats = el("div", { class: "chips" }), subs = el("div", { class: "chips" }), grid = el("div", { class: "grid" }), foot = el("div"), sentinel = el("div", { class: "more" });
-    body.replaceChildren(el("div", { class: "hd" }, el("h1", {}, "Marketplace"), input, sort, sales, min, max), cats, subs, grid, foot, sentinel);
+    body.replaceChildren(
+      el("div", { class: "hd" }, el("h1", {}, "Marketplace"), input, el("span", { class: "sp" }), el("a", { class: "b", href: "/upgrades/robux" }, t("Acheter des Robux"))),
+      el("div", { class: "hd flt" }, maker, min, max, sort, sales, avail, reset),
+      recents, cats, subs, grid, foot, sentinel);
+    // dernières recherches faites ici (gardées dans la page seulement)
+    const RK = "rsCatRecent";
+    const readRecent = () => { try { return JSON.parse(localStorage.getItem(RK) || "[]").filter((x) => typeof x === "string").slice(0, 12); } catch (e) { return []; } };
+    function noteRecent(w) {
+      w = String(w || "").trim().slice(0, 60);
+      if (w.length < 2) return;
+      try { localStorage.setItem(RK, JSON.stringify([w].concat(readRecent().filter((x) => x.toLowerCase() !== w.toLowerCase())).slice(0, 12))); } catch (e) { /* tant pis */ }
+    }
+    function drawRecent() {
+      const list = readRecent();
+      recents.replaceChildren(...(list.length ? [el("small", { class: "mut" }, t("Récent") + " :")] : []), ...list.map((w) => el("button", { class: "b", type: "button", onclick: () => { input.value = w; q.keyword = w; search(); } }, w)));
+    }
 
     const price = (x) => (x.price === 0 ? t("Gratuit") : x.price == null ? t("Hors vente") : "R$ " + num(x.price));
     const cardOf = (x) => card((x.bundle ? "/bundles/" : "/catalog/") + x.id + "/" + slug(x.n), x.i, x.n, x.creator ? x.creator + (x.verified ? " ✔" : "") : "", { price: price(x), tag: x.limited ? "LIMITED" : "", cls: "item-card-link" });
@@ -187,8 +208,8 @@
       cats.replaceChildren(...menu.cats.map((c) => chip(c.name === "All" ? t("Tout") : c.name, c.name === "All" ? "" : c.tax, c.name === "All" ? !q.taxonomy || top === c : top === c)));
       subs.replaceChildren(...(top && top.name !== "All" ? top.subs.map((s) => chip(s.name, s.tax, s.tax === q.taxonomy)) : []));
     }
-    const msg = () => ({ type: "page:catalog", taxonomy: q.taxonomy, keyword: q.keyword, sortType: q.sortType, sales: q.sales, min: q.min, max: q.max });
-    const keyOf = () => "cat:" + [q.taxonomy, q.keyword, q.sortType, q.sales, q.min, q.max].join("|");
+    const msg = () => ({ type: "page:catalog", taxonomy: q.taxonomy, keyword: q.keyword, sortType: q.sortType, sales: q.sales, min: q.min, max: q.max, creator: q.creator, unavailable: q.unavailable });
+    const keyOf = () => "cat:" + [q.taxonomy, q.keyword, q.sortType, q.sales, q.min, q.max, q.creator, q.unavailable ? 1 : 0].join("|");
     function fill(items, append) {
       if (!append) grid.replaceChildren();
       grid.append(...items.map(cardOf));
@@ -198,12 +219,15 @@
       const mine = ++token, key = keyOf();
       cursor = ""; busy = true;
       chips();
+      reset.hidden = !(q.keyword || q.taxonomy || q.sortType || q.sales !== 1 || q.min !== "" || q.max !== "" || q.creator || q.unavailable);
       const u = new URL(location.href);
       u.search = "";
       if (q.keyword) u.searchParams.set("Keyword", q.keyword);
       if (q.taxonomy) u.searchParams.set("taxonomy", q.taxonomy);
       if (q.sortType) u.searchParams.set("sortType", q.sortType);
       if (q.sales !== 1) u.searchParams.set("salesTypeFilter", q.sales);
+      if (q.creator) u.searchParams.set("creatorName", q.creator);
+      if (q.unavailable) u.searchParams.set("includeNotForSale", "true");
       history.replaceState(history.state, "", u.pathname + u.search);
       const old = recall(key);
       foot.replaceChildren();
@@ -215,6 +239,7 @@
         if (!old) { grid.replaceChildren(); foot.replaceChildren(empty(r.status === 429 ? t("Roblox demande de patienter un peu.") : t("Le Marketplace n'a pas pu être chargé.") + why(r), search)); }
         return;
       }
+      if (r.creatorMissing) { grid.replaceChildren(); foot.replaceChildren(empty(t("Créateur introuvable : écris un pseudo ou le nom d'une communauté."))); return; }
       remember(key, r);
       cursor = r.next;
       // mêmes objets qu'à l'écran : on ne redessine pas sous la souris
@@ -235,7 +260,7 @@
       check();
     }
     let typing = 0;
-    const typed = () => { clearTimeout(typing); const v = input.value.trim(); if (v !== q.keyword) { q.keyword = v; search(); } };
+    const typed = () => { clearTimeout(typing); const v = input.value.trim(); if (v !== q.keyword) { q.keyword = v; search(); noteRecent(v); drawRecent(); } };
     input.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(typed, 450); });
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") typed(); });
     sort.addEventListener("change", () => { q.sortType = Number(sort.value); search(); });
@@ -243,6 +268,16 @@
     const prices = () => { q.min = min.value; q.max = max.value; search(); };
     min.addEventListener("change", prices);
     max.addEventListener("change", prices);
+    avail.addEventListener("change", () => { q.unavailable = avail.value === "1"; search(); });
+    const makerGo = () => { const v = maker.value.trim(); if (v !== q.creator) { q.creator = v; search(); } };
+    maker.addEventListener("change", makerGo);
+    maker.addEventListener("keydown", (e) => { if (e.key === "Enter") makerGo(); });
+    reset.addEventListener("click", () => {
+      Object.assign(q, { taxonomy: "", keyword: "", sortType: 0, sales: 1, min: "", max: "", creator: "", unavailable: false });
+      input.value = ""; maker.value = ""; min.value = ""; max.value = ""; sort.value = "0"; sales.value = "1"; avail.value = "0";
+      search();
+    });
+    drawRecent();
     check = whenNear(sentinel, next);
     search();
     send({ type: "page:menu" }).then((r) => { if (r.ok) { menu = r; remember("menu", r); chips(); } });
