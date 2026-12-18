@@ -22,6 +22,14 @@
     .gh>img{width:120px;height:120px;border-radius:20px;background:var(--rs-hv2,#393b3d)}
     .gh h1{font-size:30px;margin:0 0 4px;overflow-wrap:anywhere}
     .gh>div{flex:1 1 260px;min-width:0}
+    .gs{display:flex;gap:18px;align-items:flex-start}.gs>.gm{flex:1 1 0;min-width:0}
+    .gl{flex:none;width:240px;position:sticky;top:56px;max-height:calc(100vh - 70px);overflow:auto;scrollbar-width:thin;display:flex;flex-direction:column;gap:4px}
+    .gl input{flex:none;margin:0 0 6px}
+    .gl a{display:flex;flex:none;gap:10px;align-items:center;padding:6px 8px;border-radius:10px;font-weight:700}
+    .gl a:hover{background:var(--rs-hv,#2a2c2e)}.gl a.on{background:var(--rs-hv2,#393b3d)}
+    .gl a img,.gl a i{width:34px;height:34px;border-radius:8px;flex:none;background:var(--rs-hv2,#393b3d)}
+    .gl a span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    @media(max-width:900px){.gs{flex-direction:column}.gl{position:static;width:100%;max-height:220px}}
   `;
   const style = (el) => el("style", {}, CSS);
   const day = (v) => (v ? new Date(v).toLocaleDateString(RS.locale(), { day: "numeric", month: "short", year: "numeric" }) : "");
@@ -103,9 +111,30 @@
 
   // ---------- page d'une communauté ----------
   function group(ctx, id) {
-    const { body, send, el, okImg, empty, why, recall, remember, done, num, slug, orig, card } = ctx;
-    const box = el("div"), key = "group:" + id;
-    body.replaceChildren(style(el), box);
+    const { uid, body, send, el, okImg, empty, why, recall, remember, done, num, slug, orig, card } = ctx;
+    const box = el("div", { class: "gm" }), side = el("nav", { class: "gl", hidden: true }), key = "group:" + id;
+    body.replaceChildren(style(el), el("div", { class: "gs" }, side, box));
+    // tes communautés sur le côté : « Communautés » chez Roblox ouvre directement l'une d'elles
+    const find = el("input", { class: "q", type: "search", placeholder: t("Filtrer mes communautés") }), links = el("div", { class: "gl-list", style: "display:contents" });
+    let mine = [];
+    function list() {
+      const word = find.value.trim().toLowerCase();
+      links.replaceChildren(...mine.filter((g) => !word || g.n.toLowerCase().includes(word)).map((g) => el("a", { href: "/communities/" + g.id + "/" + slug(g.n), class: g.id === id ? "on" : false, title: g.n },
+        okImg(g.i) ? el("img", { src: g.i, alt: "", loading: "lazy" }) : el("i"), el("span", {}, g.n))));
+      side.hidden = !mine.length;
+    }
+    find.addEventListener("input", list);
+    side.append(find, links, el("a", { href: "/search/communities?keyword=" }, el("span", {}, t("Découvrir d'autres communautés"))));
+    async function loadMine() {
+      if (!uid) return;
+      const k = "comms:" + uid, old = recall(k);
+      if (old) { mine = old.groups; list(); }
+      const r = await send({ type: "page:comms", uid });
+      if (!r.ok) return;
+      remember(k, r);
+      if (!old || JSON.stringify(old.groups) !== JSON.stringify(r.groups)) { mine = r.groups; list(); }
+    }
+    loadMine();
     function paint(x) {
       document.title = x.n + " - Roblox";
       box.replaceChildren(

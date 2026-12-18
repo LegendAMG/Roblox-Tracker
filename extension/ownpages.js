@@ -345,9 +345,12 @@
     if (started || !optsReady) return;
     if (opts[OPT] === false) { mo.disconnect(); return; }
     const main = document.getElementById("container-main"), content = document.getElementById("content");
-    if (!main || !content) return;
+    if (!main) return;
+    // la page Avatar de Roblox n'a ni « #content » ni ton identifiant : la nôtre se pose alors directement dans la page
+    const bare = !content;
+    if (bare && KIND !== "avatar" && document.readyState === "loading") return;
     uid = meId();
-    if (!uid) return;
+    if (!uid && KIND !== "avatar") return;
     started = true; mo.disconnect();
     host = el("div", { id: "rsuivi-page", class: "rs-themed" });
     root = host.attachShadow({ mode: "open" });
@@ -361,20 +364,31 @@
     // les touches tapées dans nos champs ne déclenchent pas les raccourcis de Roblox
     // (seulement dans un champ : l'aperçu 3D de l'avatar a besoin des touches pour marcher)
     for (const k of ["keydown", "keyup", "keypress"]) host.addEventListener(k, (e) => { const x = (e.composedPath && e.composedPath()[0]) || e.target; if (x && /^(INPUT|TEXTAREA|SELECT)$/.test(x.tagName)) e.stopPropagation(); });
-    const bg = getComputedStyle(content).backgroundColor;
-    host.style.cssText = "display:block;margin:0 16px;padding:20px 0 0;min-height:80vh" + (bg && bg !== "rgba(0, 0, 0, 0)" ? ";background:" + bg : "");
-    main.insertBefore(host, content);
+    const bg = getComputedStyle(content || main).backgroundColor;
+    host.style.cssText = "display:block;margin:0 16px;padding:20px 0 0;min-height:80vh" + (bare ? ";flex:1 1 0;min-width:0" : "") + (bg && bg !== "rgba(0, 0, 0, 0)" ? ";background:" + bg : "");
+    if (bare) main.prepend(host); else main.insertBefore(host, content);
     host.dataset.at = Math.round(performance.now());
     html.classList.add("rs-page");
-    // la page de Roblox n'est pas nécessaire : on l'empêche de se construire
-    const clear = () => { if (content.firstChild) content.replaceChildren(); };
-    clear();
-    const keepClear = new MutationObserver(clear);
-    keepClear.observe(content, { childList: true });
-    addEventListener("load", () => setTimeout(() => keepClear.disconnect(), 3000), { once: true });
+    if (bare) {
+      // Roblox peut reconstruire la page juste après : la nôtre reprend sa place, et la sienne reste cachée
+      const stay = () => {
+        const now = document.getElementById("container-main");
+        if (now && host.parentElement !== now) now.prepend(host);
+        if (!html.classList.contains("rs-bare")) html.classList.add("rs-page", "rs-bare");
+      };
+      stay();
+      new MutationObserver(stay).observe(html, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+    } else {
+      // la page de Roblox n'est pas nécessaire : on l'empêche de se construire
+      const clear = () => { if (content.firstChild) content.replaceChildren(); };
+      clear();
+      const keepClear = new MutationObserver(clear);
+      keepClear.observe(content, { childList: true });
+      addEventListener("load", () => setTimeout(() => keepClear.disconnect(), 3000), { once: true });
+    }
     document.title = t(TITLES[KIND]) + " - Roblox";
     const avatar = () => window.RSOwnAvatar({ host, body, send, el, okImg, empty, why, recall, remember, whenNear, done: () => { drawn = true; } });
-    const ctx = { body, send, el, okImg, empty, why, recall, remember, card, num, slug, orig: origUrl(), done: () => { drawn = true; } };
+    const ctx = { uid, body, send, el, okImg, empty, why, recall, remember, card, num, slug, orig: origUrl(), done: () => { drawn = true; } };
     ({ charts, catalog, inv: inventory, comms: communities, avatar,
       item: () => window.RSOwnItem.item(ctx, ID, BUNDLE), group: () => window.RSOwnItem.group(ctx, ID), search: () => window.RSOwnItem.search(ctx, ID, (low.get("keyword") || "").slice(0, 50)) })[KIND]();
     // jamais de chargement sans fin : sans rien au bout de 9 s, la page de Roblox reprend la place
@@ -383,10 +397,12 @@
 
   const style = document.createElement("style");
   style.id = "rsuivi-page-css";
-  style.textContent = "html.rs-page #content{display:none!important}html.rs-oprof #rsuivi-page{display:none!important}";
+  style.textContent = "html.rs-page #content{display:none!important}html.rs-bare #container-main>div:not(#rsuivi-page){display:none!important}html.rs-oprof #rsuivi-page{display:none!important}";
   RS.hang(style);
-  const mo = new MutationObserver(() => { try { tick(); } catch (e) { console.warn("[Roblox Suivi] page", e); } });
+  const run = () => { try { tick(); } catch (e) { console.warn("[Roblox Suivi] page", e); } };
+  const mo = new MutationObserver(run);
   mo.observe(html, { childList: true, subtree: true });
+  document.addEventListener("DOMContentLoaded", run, { once: true });
   try {
     chrome.storage.local.get(["opts", "pages"]).then((r) => { opts = r.opts || {}; saved = r.pages || {}; optsReady = true; tick(); }, () => { optsReady = true; tick(); });
     chrome.storage.onChanged.addListener((ch) => { if (ch.opts) { opts = ch.opts.newValue || {}; if (host && opts[OPT] === false) location.reload(); } });
