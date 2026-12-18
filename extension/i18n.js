@@ -670,6 +670,8 @@ var RS_EN = {
   "Prix croissant": "Price (low to high)",
   "Prix décroissant": "Price (high to low)",
   "Type de vente": "Sales type",
+  "Nouveautés Roblox": "Roblox new releases",
+  "Créateur : Roblox · Indisponibles : affichés · Récemment publiés": "Creator: Roblox · Unavailable: shown · Recently published",
   "Objets indisponibles": "Unavailable items",
   "Indisponibles : masqués": "Unavailable: hidden",
   "Indisponibles : affichés": "Unavailable: shown",

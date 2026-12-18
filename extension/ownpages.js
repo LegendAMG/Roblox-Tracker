@@ -180,10 +180,12 @@
     const min = el("input", { class: "pr", type: "number", min: 0, placeholder: t("Prix min") }), max = el("input", { class: "pr", type: "number", min: 0, placeholder: t("Prix max") });
     const maker = el("input", { class: "pr mk", type: "search", maxlength: 50, placeholder: t("Créateur (pseudo ou communauté)"), value: q.creator || false });
     const reset = el("button", { class: "b", type: "button", hidden: true }, t("Réinitialiser les filtres"));
+    // un clic : créateur Roblox, objets indisponibles affichés, plus récents d'abord
+    const fresh = el("button", { class: "b", type: "button", title: t("Créateur : Roblox · Indisponibles : affichés · Récemment publiés") }, t("Nouveautés Roblox"));
     const recents = el("div", { class: "chips" });
     const cats = el("div", { class: "chips" }), subs = el("div", { class: "chips" }), grid = el("div", { class: "grid" }), foot = el("div"), sentinel = el("div", { class: "more" });
     body.replaceChildren(
-      el("div", { class: "hd" }, el("h1", {}, "Marketplace"), input, el("span", { class: "sp" }), el("a", { class: "b", href: "/upgrades/robux" }, t("Acheter des Robux"))),
+      el("div", { class: "hd" }, el("h1", {}, "Marketplace"), input, el("span", { class: "sp" }), fresh, el("a", { class: "b", href: "/upgrades/robux" }, t("Acheter des Robux"))),
       el("div", { class: "hd flt" }, maker, min, max, sort, sales, avail, reset),
       recents, cats, subs, grid, foot, sentinel);
     // dernières recherches faites ici (gardées dans la page seulement)
@@ -219,6 +221,7 @@
       const mine = ++token, key = keyOf();
       cursor = ""; busy = true;
       chips();
+      fresh.classList.toggle("on", q.creator.toLowerCase() === "roblox" && q.unavailable && q.sortType === 3);
       reset.hidden = !(q.keyword || q.taxonomy || q.sortType || q.sales !== 1 || q.min !== "" || q.max !== "" || q.creator || q.unavailable);
       const u = new URL(location.href);
       u.search = "";
@@ -275,6 +278,11 @@
     reset.addEventListener("click", () => {
       Object.assign(q, { taxonomy: "", keyword: "", sortType: 0, sales: 1, min: "", max: "", creator: "", unavailable: false });
       input.value = ""; maker.value = ""; min.value = ""; max.value = ""; sort.value = "0"; sales.value = "1"; avail.value = "0";
+      search();
+    });
+    fresh.addEventListener("click", () => {
+      Object.assign(q, { creator: "Roblox", unavailable: true, sortType: 3 });
+      maker.value = "Roblox"; avail.value = "1"; sort.value = "3";
       search();
     });
     drawRecent();
