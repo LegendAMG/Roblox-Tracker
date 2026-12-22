@@ -30,6 +30,7 @@
     .gl button.b{flex:none;justify-content:center;margin:0;padding:0 16px;min-height:38px;border-radius:10px;font-weight:800;font-size:12.5px;background:var(--rs-bg,#232527);border:1px solid var(--rs-bd,#3a3d40)}
     .gl a.b{justify-content:center;margin:10px 0 2px;padding:0 16px;min-height:38px;border-radius:10px;font-weight:800;font-size:12.5px;background:var(--rs-bg,#232527);border:1px solid var(--rs-bd,#3a3d40)}
     .tags{margin:8px 0 0}
+    .nums{display:flex;flex-wrap:wrap;gap:28px;margin:10px 0 0}.nums small{display:block;color:var(--rs-mut,#9a9c9e);font-size:12px;font-weight:700}.nums b{font-size:17px;font-weight:800}
     .bio{margin:0 0 4px;max-width:760px}.bio.cut{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
     .lnk{all:unset;cursor:pointer;font-weight:800;font-size:13px;margin:0 0 12px;color:var(--rs-fg,#f2f4f5);text-decoration:underline}
     .gtabs{display:flex;gap:4px;margin:10px 0 16px;border-bottom:1px solid var(--rs-bd,#3a3d40)}
@@ -51,9 +52,36 @@
 
   // ---------- fiche d'un objet ----------
   function item(ctx, id, bundle) {
+    const shopStyle = window.RSShop.style(ctx.el), extra = ctx.el("div"), cart = window.RSShop.cartButton(ctx);
+    let extraFor = "";
+    // sous la fiche : contenu du pack, prix et revendeurs, recommandations (chargés à part, la fiche n'attend pas)
+    async function extras(x) {
+      const { el, send, num, slug, okImg, card } = ctx;
+      const key = [id, x.cid, x.assetType].join("|");
+      if (extraFor === key) return;
+      extraFor = key;
+      const parts = el("div"), market = el("div"), recs = el("div");
+      extra.replaceChildren(parts, market, recs);
+      if (x.parts && x.parts.length) parts.replaceChildren(el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Contenu du pack"))),
+        el("div", { class: "grid" }, x.parts.map((p) => card("/catalog/" + p.id + "/" + slug(p.n), p.i, p.n, "")))));
+      if (x.limited && x.cid) send({ type: "page:resale", cid: x.cid }).then((r) => {
+        if (!r.ok || extraFor !== key) return;
+        const stat = (label, v) => el("div", {}, el("small", {}, label), el("b", {}, v));
+        market.replaceChildren(el("div", { class: "sec" }, window.RSShop.chart(ctx, r),
+          el("div", { class: "nums" }, stat(t("Quantité vendue"), r.sold ? num(r.sold) : "—"), stat(t("Prix d'origine"), r.original != null ? "R$ " + num(r.original) : t("Indisponible")), stat(t("Prix moyen"), r.average ? "R$ " + num(r.average) : "—"))),
+          el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Revendeurs"))),
+            r.sellers.length ? el("div", { class: "pay" }, r.sellers.map((s) => el("a", { href: orig }, el("span", {}, el("b", {}, s.n, s.verified ? window.RSBadges.one("verified") : false), el("small", {}, s.serial ? "#" + num(s.serial) : "")), el("em", {}, "R$ " + num(s.price)), el("i", { style: "width:auto;height:auto;border-radius:0;background:none;font-style:normal;font-weight:800;font-size:12.5px" }, t("Acheter sur Roblox")))))
+              : el("small", {}, t("Aucun revendeur visible pour le moment."))));
+      });
+      if (x.assetType) send({ type: "page:recs", id, assetType: x.assetType }).then((r) => {
+        if (!r.ok || extraFor !== key || !r.items.length) return;
+        recs.replaceChildren(el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Recommandations"))),
+          el("div", { class: "grid" }, r.items.map((p) => card("/catalog/" + p.id + "/" + slug(p.n), p.i, p.n, p.creator ? [p.creator, p.verified ? window.RSBadges.one("verified") : false] : "", { price: p.price === 0 ? t("Gratuit") : p.price > 0 ? "R$ " + num(p.price) : t("Hors vente") })))));
+      });
+    }
     const { body, send, el, okImg, empty, why, recall, remember, done, num, slug, orig } = ctx;
     const box = el("div"), key = (bundle ? "bundle:" : "item:") + id;
-    body.replaceChildren(style(el), box);
+    body.replaceChildren(style(el), shopStyle, el("div", { class: "hd" }, el("span", { class: "sp" }), cart), box, extra);
     let data = null, onMe = "", showMe = false, waiting = false, note = null, busy = false;
     const say = (text, err) => { if (note) { note.textContent = text || ""; note.className = "note" + (err ? " err" : ""); } };
     async function toggleMe() {
@@ -102,12 +130,15 @@
           el("div", { class: "acts" },
             x.owned && x.wearable ? el("button", { class: "b buy", type: "button", onclick: (e) => wear(e.currentTarget) }, t("Porter")) : false,
             x.buyable ? el("a", { class: "b" + (x.owned ? "" : " buy"), href: orig }, t("Acheter sur Roblox")) : false,
+            x.buyable && x.raw && (x.price > 0 || x.lowest > 0) ? window.RSShop.toggle(ctx, x.raw, "b") : false,
+            el("button", { class: "b", type: "button", onclick: (e) => { const b = e.currentTarget; navigator.clipboard.writeText(location.origin + location.pathname).then(() => { b.textContent = t("Lien copié ✓"); }, () => {}); } }, t("Copier le lien")),
             el("button", { class: "b" + (x.fav ? " on" : ""), type: "button", "aria-pressed": x.fav ? "true" : "false", onclick: favorite }, (x.fav ? "★ " : "☆ ") + num(x.favorites)),
             el("a", { class: "b", href: "/my/avatar" }, "Avatar")),
           note,
           x.desc ? el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Description"))), el("div", { class: "txt" }, x.desc)) : "",
           el("div", { class: "sec" }, el("dl", { class: "info" },
             x.type ? [el("dt", {}, t("Type")), el("dd", {}, x.type)] : [],
+            x.category ? [el("dt", {}, t("Catégorie")), el("dd", {}, x.category)] : [],
             x.created ? [el("dt", {}, t("Créé le")), el("dd", {}, day(x.created))] : [])))));
     }
     async function load() {
@@ -120,6 +151,7 @@
       const same = old && JSON.stringify(old) === JSON.stringify(Object.assign({}, r, { ok: old.ok }));
       data = r;
       if (!same) paint();
+      extras(data);
     }
     load();
   }

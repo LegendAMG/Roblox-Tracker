@@ -1654,8 +1654,8 @@ function together(key, make) {
 
 // ---------- éditeur d'avatar (notre page /my/avatar) : lectures, puis changements seulement sur tes clics ----------
 const AV = "https://avatar.roblox.com";
-const AV_LAYERED = new Set([64, 65, 66, 67, 68, 69, 70, 71, 72, 76, 77]); // vêtements 3D : Roblox veut un ordre de superposition
-const AV_STACK = new Set([8, 41, 42, 43, 44, 45, 46, 47, 64, 65, 66, 67, 68, 69, 72]); // plusieurs à la fois ; les autres se remplacent
+const AV_LAYERED = new Set([64, 65, 66, 67, 68, 69, 70, 71, 72, 76, 77, 88, 89, 90]); // vêtements 3D : Roblox veut un ordre de superposition
+const AV_STACK = new Set([8, 41, 42, 43, 44, 45, 46, 47, 64, 65, 66, 67, 68, 69, 72, 88, 89, 90]); // plusieurs à la fois ; les autres se remplacent
 const avGroup = (t) => (t === 79 ? 17 : t);
 const avSlim = (a) => (a.meta ? { id: a.id, meta: a.meta } : { id: a.id });
 const avPost = (path, body, method) => api(AV + path, { method: method || "POST", body: JSON.stringify(body || {}) });
@@ -1773,15 +1773,39 @@ async function avOutfitSave(name) {
     await set({ outfitSeen: Object.assign({}, mem.outfitSeen, { [me.id]: Object.assign({}, rec, { ids: rec.ids.concat(fresh) }) }) });
   }
 }
+// « Porté récemment » : objets et tenues, les derniers d'abord
+async function avRecent(list) {
+  const type = ["All", "Clothing", "Accessories", "BodyParts", "AvatarAnimations"].includes(list) ? list : "All";
+  const d = await api(`${AV}/v1/recent-items/${type}/list`);
+  const rows = (d.data || []).filter((x) => x.id);
+  const isOutfit = (x) => x.type === "Outfit";
+  const [a, o] = await Promise.all([
+    iconsFor("assets", "assetIds", rows.filter((x) => !isOutfit(x)).map((x) => x.id), "150x150"),
+    iconsFor("users/outfits", "userOutfitIds", rows.filter(isOutfit).map((x) => x.id), "150x150"),
+  ]);
+  return { next: "", items: rows.map((x) => ({ kind: isOutfit(x) ? "outfit" : "asset", id: x.id, n: x.name || "", i: (isOutfit(x) ? o : a)[x.id] || "" })) };
+}
+// la roue des huit emotes
+async function avEmotes() {
+  const d = await api(`${AV}/v1/emotes`);
+  const rows = (Array.isArray(d) ? d : d.data || d.emotes || []).filter((x) => x.assetId);
+  const icons = await iconsFor("assets", "assetIds", rows.map((x) => x.assetId), "150x150");
+  return { slots: rows.map((x) => ({ id: x.assetId, n: x.assetName || "", position: x.position, i: icons[x.assetId] || "" })) };
+}
+const avSlot = (v) => { const n = Number(v); if (!(Number.isInteger(n) && n >= 1 && n <= 8)) throw new Error("bad request"); return n; };
 async function avHandle(msg) {
   const me = await getMe();
   if (!me) throw new Error(L("non connecté", "not signed in"));
   if (msg.type === "av:state") return avState();
-  if (msg.type === "av:items") return pgInventory(me.id, msg.cat, msg.cursor);
+  if (msg.type === "av:items") return String(msg.cat).startsWith("worn:") ? avRecent(String(msg.cat).slice(5)) : pgInventory(me.id, msg.cat, msg.cursor);
+  if (msg.type === "av:emotes") return avEmotes();
   if (msg.type === "av:outfits") return avOutfits(msg.cursor);
   const writes = {
     "av:wear": () => avWear(msg), "av:remove": () => avRemove(msg.id), "av:color": () => avColor(msg.color),
     "av:scales": () => avScales(msg.scales), "av:type": () => avType(msg.value), "av:outfit:wear": () => avOutfitWear(msg.id),
+    "av:emote:set": () => api(`${AV}/v1/emotes/${Number(msg.id)}/${avSlot(msg.position)}`, { method: "POST" }),
+    "av:emote:clear": () => api(`${AV}/v1/emotes/${avSlot(msg.position)}`, { method: "DELETE" }),
+    "av:redraw": () => avPost("/v1/avatar/redraw-thumbnail", {}),
     "av:outfit:save": () => avOutfitSave(msg.name), "av:outfit:delete": () => api(`${AV}/v1/outfits/${Number(msg.id)}/delete`, { method: "POST" }),
   };
   if (!Object.hasOwn(writes, msg.type)) throw new Error("bad request");
@@ -1861,6 +1885,8 @@ async function pgCatalog(q) {
   u.searchParams.set("limit", "30");
   if (/^[A-Za-z0-9_-]{1,40}$/.test(q.taxonomy || "")) u.searchParams.set("taxonomy", q.taxonomy);
   if (q.keyword) u.searchParams.set("keyword", String(q.keyword).slice(0, 60));
+  const topics = pgTopicList(q.topics);
+  if (topics.length) u.searchParams.set("topics", topics.join(","));
   if (int(q.sortType, 0, 5)) u.searchParams.set("sortType", int(q.sortType, 0, 5));
   u.searchParams.set("salesTypeFilter", int(q.sales, 1, 3) || 1);
   if (int(q.min, 0, 1e9) != null) u.searchParams.set("minPrice", int(q.min, 0, 1e9));
@@ -1879,7 +1905,7 @@ async function pgCatalog(q) {
       price: x.priceStatus === "Free" ? 0 : typeof x.price === "number" ? x.price : typeof x.lowestPrice === "number" && x.lowestPrice > 0 ? x.lowestPrice : null,
       creator: x.creatorName || "", verified: !!x.creatorHasVerifiedBadge,
       limited: (x.itemRestrictions || []).some((r) => /limited|collectible/i.test(r)), u: (x.itemRestrictions || []).some((r) => /unique/i.test(r)),
-      i: (x.itemType === "Bundle" ? b : a)[x.id] || "",
+      i: (x.itemType === "Bundle" ? b : a)[x.id] || "", raw: x,
     })),
   };
 }
@@ -1942,7 +1968,7 @@ async function pgCommunities(uid) {
 }
 
 // ---------- fiche d'un objet, page d'une communauté, recherche ----------
-const PG_WEAR = new Set([2, 8, 11, 12, 17, 18, 19, 41, 42, 43, 44, 45, 46, 47, 48, 50, 51, 52, 53, 54, 55, 64, 65, 66, 67, 68, 69, 70, 71, 72, 76, 77, 78, 79]);
+const PG_WEAR = new Set([2, 8, 11, 12, 17, 18, 19, 41, 42, 43, 44, 45, 46, 47, 48, 50, 51, 52, 53, 54, 55, 64, 65, 66, 67, 68, 69, 70, 71, 72, 76, 77, 78, 79, 88, 89, 90, 92]);
 function pgTypeName(t) {
   const n = {
     2: ["T-shirt classique", "Classic T-shirt"], 8: ["Chapeau", "Hat"], 11: ["Chemise classique", "Classic shirt"], 12: ["Pantalon classique", "Classic pants"], 17: ["Tête", "Head"], 18: ["Visage", "Face"], 19: ["Matériel", "Gear"],
@@ -1971,7 +1997,65 @@ async function pgItem(id, bundle) {
     creator: d.creatorName || "", creatorId: Number(d.creatorTargetId) || 0, creatorGroup: d.creatorType === "Group", verified: !!d.creatorHasVerifiedBadge,
     favorites: Number(d.favoriteCount) || 0, fav: !!(fav && fav.created),
     type: bundle ? L("Pack", "Bundle") : pgTypeName(Number(d.assetType)), created: d.itemCreatedUtc || "",
+    assetType: bundle ? 0 : Number(d.assetType) || 0, cid: d.collectibleItemId || "", resellers: !!d.hasResellers,
+    category: (d.taxonomy || []).map((x) => x.taxonomyName).filter(Boolean).join(", "),
+    parts: await pgParts(d.bundledItems),
+    raw: d,
   };
+}
+async function pgParts(list) {
+  const rows = (list || []).filter((x) => x.type === "Asset" && x.id).slice(0, 30);
+  if (!rows.length) return [];
+  const icons = await iconsFor("assets", "assetIds", rows.map((x) => x.id), "150x150");
+  return rows.map((x) => ({ id: x.id, n: x.name || "", i: icons[x.id] || "" }));
+}
+const pgTopicList = (v) => (Array.isArray(v) ? v : []).map((x) => String(x).replace(/,/g, " ").trim().slice(0, 40)).filter(Boolean).slice(0, 8);
+// boutique : mots-clés sous les filtres, prix et revendeurs, recommandations, images du panier (rien n'est modifié)
+async function pgShop(msg) {
+  const soft = (p) => p.catch(() => null);
+  if (msg.type === "page:topics") {
+    const d = await api("https://catalog.roblox.com/v1/topic/get-topics", { method: "POST", body: JSON.stringify({ maxResult: 40, items: (Array.isArray(msg.items) ? msg.items : []).slice(0, 30).filter((x) => x && Number(x.id) > 0).map((x) => ({ itemType: x.type === "Bundle" ? "Bundle" : "Asset", id: Number(x.id) })), selectTopics: pgTopicList(msg.selected) }) });
+    return { topics: (d.topics || []).map((x) => ({ n: x.displayName || x.originalTopicName || "" })).filter((x) => x.n) };
+  }
+  if (msg.type === "page:resale") {
+    const cid = String(msg.cid || "");
+    if (!/^[0-9a-f-]{36}$/i.test(cid)) throw new Error("bad request");
+    const [rd, md, rs] = await Promise.all([
+      soft(api(`https://apis.roblox.com/marketplace-sales/v1/item/${cid}/resale-data`)),
+      soft(api("https://apis.roblox.com/marketplace-items/v1/items/details", { method: "POST", body: JSON.stringify({ itemIds: [cid] }) })),
+      soft(api(`https://apis.roblox.com/marketplace-sales/v1/item/${cid}/resellers?limit=10`)),
+    ]);
+    const pts = (list) => (list || []).map((p) => [Date.parse(p.date), Number(p.value) || 0]).filter((p) => p[0]);
+    const info = (Array.isArray(md) && md[0]) || {};
+    return {
+      price: pts(rd && rd.priceDataPoints), volume: pts(rd && rd.volumeDataPoints), average: (rd && rd.recentAveragePrice) || 0,
+      sold: Number(info.assetStock) || 0, original: typeof info.price === "number" ? info.price : null,
+      sellers: ((rs && rs.data) || []).filter((x) => x.seller).map((x) => ({ price: x.price || 0, serial: x.serialNumber || 0, id: x.seller.sellerId || 0, n: x.seller.name || "", group: x.seller.sellerType === "Group", verified: !!x.seller.hasVerifiedBadge })),
+    };
+  }
+  if (msg.type === "page:recs") {
+    const id = Number(msg.id), type = Number(msg.assetType);
+    if (!(Number.isSafeInteger(id) && id > 0 && Number.isSafeInteger(type) && type > 0)) throw new Error("bad request");
+    const d = await api(`https://catalog.roblox.com/v2/recommendations/assets?assetId=${id}&assetTypeId=${type}&numItems=7`);
+    const ids = (d.data || []).filter((x) => Number(x) > 0).slice(0, 12);
+    if (!ids.length) return { items: [] };
+    const [det, icons] = await Promise.all([
+      api("https://catalog.roblox.com/v1/catalog/items/details", { method: "POST", body: JSON.stringify({ items: ids.map((x) => ({ itemType: "Asset", id: x })) }) }),
+      iconsFor("assets", "assetIds", ids, "150x150"),
+    ]);
+    return { items: (det.data || []).map((x) => ({ id: x.id, n: x.name || "", price: x.priceStatus === "Free" ? 0 : typeof x.price === "number" ? x.price : Number(x.lowestPrice) || null, creator: x.creatorName || "", verified: !!x.creatorHasVerifiedBadge, i: icons[x.id] || "" })) };
+  }
+  if (msg.type === "page:thumbs") {
+    const list = (Array.isArray(msg.items) ? msg.items : []).filter((x) => x && Number(x.id) > 0).slice(0, 40);
+    const [a, b] = await Promise.all([
+      iconsFor("assets", "assetIds", list.filter((x) => x.type !== "Bundle").map((x) => Number(x.id)), "150x150"),
+      iconsFor("bundles/thumbnails", "bundleIds", list.filter((x) => x.type === "Bundle").map((x) => Number(x.id)), "150x150"),
+    ]);
+    const icons = {};
+    for (const x of list) icons[(x.type === "Bundle" ? "Bundle" : "Asset") + x.id] = (x.type === "Bundle" ? b : a)[x.id] || "";
+    return { icons };
+  }
+  throw new Error("bad request");
 }
 async function pgFav(id, bundle, on) {
   const me = await getMe();
@@ -3095,6 +3179,7 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
           else if (msg.type === "page:group" && hasId) v = await pgGroup(id);
           else if (msg.type === "page:gmembers" && hasId && Number.isSafeInteger(Number(msg.role)) && Number(msg.role) > 0) v = await pgGroupMembers(id, Number(msg.role), msg.cursor);
           else if (msg.type === "page:search" && (msg.kind === "users" || msg.kind === "communities")) v = await pgSearch(msg.kind, msg.keyword);
+          else if (/^page:(topics|resale|recs|thumbs)$/.test(msg.type)) v = await pgShop(msg);
           else if (/^page:(msgs|msgread|trades|trade|tx|txsum|favgames|gamesearch|badge|pass)$/.test(msg.type)) v = await pgMore(msg);
           send(v ? Object.assign({ ok: true }, v) : { ok: false, error: "bad request" });
         } catch (e) { send({ ok: false, status: e.status || 0, error: e.status ? "HTTP " + e.status : String((e && e.message) || e) }); }

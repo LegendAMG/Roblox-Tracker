@@ -35,7 +35,7 @@
     if (mark[0] === ORIG && Date.now() - Number(mark[1]) < 20000) { sessionStorage.removeItem("rsOrig"); return; }
   } catch (e) { /* stockage bloqué */ }
   // un filtre du Marketplace qu'on ne connaît pas : on laisse sa page à Roblox
-  if (KIND === "catalog" && [...low].some(([k, v]) => !(["keyword", "taxonomy", "sorttype", "salestypefilter", "creatorname", "includenotforsale"].includes(k) || (k === "category" && (v === "1" || v === "All"))))) return;
+  if (KIND === "catalog" && [...low].some(([k, v]) => !(["keyword", "taxonomy", "sorttype", "salestypefilter", "creatorname", "includenotforsale", "topics", "triggeredbytopicdiscovery"].includes(k) || (k === "category" && (v === "1" || v === "All"))))) return;
   const OPT = { charts: "ownCharts", catalog: "ownCatalog", inv: "ownInv", comms: "ownComms", avatar: "ownAvatar", item: "ownItem", group: "ownComms", search: ID === "users" ? "ownSearch" : "ownComms", messages: "ownMore", trades: "ownMore", transactions: "ownMore", badge: "ownMore", pass: "ownMore", favorites: "ownMore", games: "ownMore" }[KIND];
   // ces pages de Roblox n'ont pas toujours ton identifiant : le service le demande lui-même
   const NOID = /^(avatar|messages|trades|transactions|badge|pass|favorites|games)$/.test(KIND);
@@ -186,11 +186,29 @@
 
   // ---------- Marketplace ----------
   function catalog() {
+    const ctxShop = { el, uid, num, slug, okImg, send };
     const q = {
       taxonomy: low.get("taxonomy") || "", keyword: (low.get("keyword") || "").slice(0, 60),
       sortType: Number(low.get("sorttype")) || 0, sales: Number(low.get("salestypefilter")) || 1, min: "", max: "",
       creator: (low.get("creatorname") || "").slice(0, 50), unavailable: low.get("includenotforsale") === "true",
+      topics: (low.get("topics") || "").split(",").filter(Boolean).slice(0, 8),
     };
+    const topics = el("div", { class: "chips" });
+    let topicToken = 0;
+    // les mots proposés par Roblox sous les filtres ; ceux que tu choisis s'ajoutent à la recherche
+    async function loadTopics(found) {
+      const mine = ++topicToken, key = "topics:" + q.topics.join(",");
+      const paint = (list) => topics.replaceChildren(
+        ...q.topics.map((v) => el("button", { class: "b on", type: "button", "aria-label": t("Retirer") + " " + v, onclick: () => { q.topics = q.topics.filter((x) => x !== v); search(); } }, v + " ×")),
+        ...list.filter((x) => !q.topics.includes(x.n)).slice(0, 30).map((x) => el("button", { class: "b", type: "button", onclick: () => { if (q.topics.length < 8) { q.topics = q.topics.concat(x.n); search(); } } }, x.n)));
+      const old = recall(key);
+      paint(old ? old.topics : []);
+      if (!found) return; // Roblox propose les mots d'après les objets trouvés
+      const r = await send({ type: "page:topics", selected: q.topics, items: found.slice(0, 30).map((x) => ({ id: x.id, type: x.bundle ? "Bundle" : "Asset" })) });
+      if (mine !== topicToken || !r.ok) return;
+      remember(key, r);
+      if (!old || JSON.stringify(old.topics) !== JSON.stringify(r.topics)) paint(r.topics);
+    }
     let menu = recall("menu"), token = 0, cursor = "", busy = false, shown = 0, check = null;
     const input = el("input", { class: "q", type: "search", placeholder: t("Chercher un objet"), maxlength: 60, value: q.keyword || false });
     const sort = el("select", { "aria-label": t("Trier") }, [[0, t("Pertinence")], [1, t("Les plus aimés")], [2, t("Meilleures ventes")], [3, t("Plus récents")], [5, t("Prix décroissant")], [4, t("Prix croissant")]].map(([v, l]) => el("option", { value: v, selected: v === q.sortType }, l)));
@@ -204,9 +222,9 @@
     const recents = el("div", { class: "chips" });
     const cats = el("div", { class: "chips" }), subs = el("div", { class: "chips" }), grid = el("div", { class: "grid" }), foot = el("div"), sentinel = el("div", { class: "more" });
     body.replaceChildren(
-      el("div", { class: "hd" }, el("h1", {}, "Marketplace"), input, el("span", { class: "sp" }), fresh, el("a", { class: "b", href: "/upgrades/robux" }, t("Acheter des Robux"))),
+      el("div", { class: "hd" }, el("h1", {}, "Marketplace"), input, el("span", { class: "sp" }), fresh, el("a", { class: "b", href: "/upgrades/robux" }, t("Acheter des Robux")), window.RSShop.cartButton(ctxShop)),
       el("div", { class: "hd flt" }, maker, min, max, sort, sales, avail, reset),
-      recents, cats, subs, grid, foot, sentinel);
+      cats, subs, topics, recents, grid, foot, sentinel, window.RSShop.style(el));
     // dernières recherches faites ici (gardées dans la page seulement)
     const RK = "rsCatRecent";
     const readRecent = () => { try { return JSON.parse(localStorage.getItem(RK) || "[]").filter((x) => typeof x === "string").slice(0, 12); } catch (e) { return []; } };
@@ -221,7 +239,8 @@
     }
 
     const price = (x) => (x.price === 0 ? t("Gratuit") : x.price == null ? t("Hors vente") : "R$ " + num(x.price));
-    const cardOf = (x) => card((x.bundle ? "/bundles/" : "/catalog/") + x.id + "/" + slug(x.n), x.i, x.n, x.creator ? [x.creator, x.verified ? window.RSBadges.one("verified") : false] : "", { price: price(x), limited: x.limited, unique: x.u, cls: "item-card-link" });
+    const withCart = (x, node) => (x.price > 0 && x.raw ? el("div", { class: "cell" }, node, window.RSShop.toggle(ctxShop, x.raw, "add")) : node);
+    const cardOf0 = (x) => card((x.bundle ? "/bundles/" : "/catalog/") + x.id + "/" + slug(x.n), x.i, x.n, x.creator ? [x.creator, x.verified ? window.RSBadges.one("verified") : false] : "", { price: price(x), limited: x.limited, unique: x.u, cls: "item-card-link" });
     function chips() {
       if (!menu) return;
       const top = menu.cats.find((c) => c.tax === q.taxonomy || c.subs.some((s) => s.tax === q.taxonomy));
@@ -229,8 +248,9 @@
       cats.replaceChildren(...menu.cats.map((c) => chip(c.name === "All" ? t("Tout") : c.name, c.name === "All" ? "" : c.tax, c.name === "All" ? !q.taxonomy || top === c : top === c)));
       subs.replaceChildren(...(top && top.name !== "All" ? top.subs.map((s) => chip(s.name, s.tax, s.tax === q.taxonomy)) : []));
     }
-    const msg = () => ({ type: "page:catalog", taxonomy: q.taxonomy, keyword: q.keyword, sortType: q.sortType, sales: q.sales, min: q.min, max: q.max, creator: q.creator, unavailable: q.unavailable });
-    const keyOf = () => "cat:" + [q.taxonomy, q.keyword, q.sortType, q.sales, q.min, q.max, q.creator, q.unavailable ? 1 : 0].join("|");
+    const cardOf = (x) => withCart(x, cardOf0(x));
+    const msg = () => ({ type: "page:catalog", topics: q.topics, taxonomy: q.taxonomy, keyword: q.keyword, sortType: q.sortType, sales: q.sales, min: q.min, max: q.max, creator: q.creator, unavailable: q.unavailable });
+    const keyOf = () => "cat:" + [q.topics.join(","), q.taxonomy, q.keyword, q.sortType, q.sales, q.min, q.max, q.creator, q.unavailable ? 1 : 0].join("|");
     function fill(items, append) {
       if (!append) grid.replaceChildren();
       grid.append(...items.map(cardOf));
@@ -240,11 +260,13 @@
       const mine = ++token, key = keyOf();
       cursor = ""; busy = true;
       chips();
+      loadTopics(null);
       fresh.classList.toggle("on", q.creator.toLowerCase() === "roblox" && q.unavailable && q.sortType === 3);
-      reset.hidden = !(q.keyword || q.taxonomy || q.sortType || q.sales !== 1 || q.min !== "" || q.max !== "" || q.creator || q.unavailable);
+      reset.hidden = !(q.topics.length || q.keyword || q.taxonomy || q.sortType || q.sales !== 1 || q.min !== "" || q.max !== "" || q.creator || q.unavailable);
       const u = new URL(location.href);
       u.search = "";
       if (q.keyword) u.searchParams.set("Keyword", q.keyword);
+      if (q.topics.length) u.searchParams.set("topics", q.topics.join(","));
       if (q.taxonomy) u.searchParams.set("taxonomy", q.taxonomy);
       if (q.sortType) u.searchParams.set("sortType", q.sortType);
       if (q.sales !== 1) u.searchParams.set("salesTypeFilter", q.sales);
@@ -263,6 +285,7 @@
       }
       if (r.creatorMissing) { grid.replaceChildren(); foot.replaceChildren(empty(t("Créateur introuvable : écris un pseudo ou le nom d'une communauté."))); return; }
       remember(key, r);
+      loadTopics(r.items);
       cursor = r.next;
       // mêmes objets qu'à l'écran : on ne redessine pas sous la souris
       if (!old || JSON.stringify(old.items.map((x) => [x.id, x.price])) !== JSON.stringify(r.items.map((x) => [x.id, x.price]))) fill(r.items);
@@ -295,7 +318,7 @@
     maker.addEventListener("change", makerGo);
     maker.addEventListener("keydown", (e) => { if (e.key === "Enter") makerGo(); });
     reset.addEventListener("click", () => {
-      Object.assign(q, { taxonomy: "", keyword: "", sortType: 0, sales: 1, min: "", max: "", creator: "", unavailable: false });
+      Object.assign(q, { taxonomy: "", keyword: "", sortType: 0, sales: 1, min: "", max: "", creator: "", unavailable: false, topics: [] });
       input.value = ""; maker.value = ""; min.value = ""; max.value = ""; sort.value = "0"; sales.value = "1"; avail.value = "0";
       search();
     });

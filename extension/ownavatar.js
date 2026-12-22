@@ -5,14 +5,15 @@
   "use strict";
   // [nom, catégorie, groupe] — la catégorie est un numéro de type d'objet, ou un mot pour les vues spéciales
   const NAV = [
-    ["Récent", [["Récemment ajouté", "recent"]]],
+    ["Récent", [["Récemment ajouté", "recent"], ["Porté récemment", "worn:All"], ["Vêtements portés", "worn:Clothing"], ["Accessoires portés", "worn:Accessories"], ["Corps portés", "worn:BodyParts"], ["Animations portées", "worn:AvatarAnimations"]]],
     ["Avatars", [["Achetés", "bundles"], ["Créations", "outfits"]]],
-    ["Corps", [["Têtes", 79], ["Têtes classiques", 17], ["Teinte de peau", "skin"], ["Cheveux", 41], ["Torse", 27], ["Bras gauches", 29], ["Bras droits", 28], ["Jambes gauches", 30], ["Jambes droites", 31], ["Échelle", "scale"]]],
-    ["Maquillage", [["Visage", 18], ["Cils", 77], ["Sourcils", 76]]],
+    ["Corps", [["Têtes", 79], ["Têtes classiques", 17], ["Visage", 18], ["Teinte de peau", "skin"], ["Cheveux", 41], ["Torse", 27], ["Bras gauches", 29], ["Bras droits", 28], ["Jambes gauches", 30], ["Jambes droites", 31], ["Échelle", "scale"]]],
+    ["Maquillage", [["Yeux", 90], ["Lèvres", 89], ["Maquillage du visage", 88], ["Cils", 77], ["Sourcils", 76]]],
     ["Vêtements", [["T-shirts", 64, "Parties hautes"], ["Hauts", 65, "Parties hautes"], ["Pulls", 68, "Parties hautes"], ["Vestes", 67, "Vêtements d'extérieur"],
       ["Pantalons", 66, "Bas"], ["Shorts", 69, "Bas"], ["Robes et jupes", 72, "Bas"], ["Chaussure gauche", 70, "Chaussures"], ["Chaussure droite", 71, "Chaussures"],
       ["Chemises classiques", 11, "Classiques"], ["Pantalons classiques", 12, "Classiques"], ["T-shirts classiques", 2, "Classiques"]]],
     ["Accessoires", [["Tête", 8], ["Visage (accessoire)", 42], ["Cou", 43], ["Épaules", 44], ["Devant", 45], ["Dos", 46], ["Taille (accessoire)", 47], ["Matériel", 19]]],
+    ["Arrière-plans", [["Arrière-plans", 92]]],
     ["Animations", [["Emotes", "emotes"], ["Marche", 54], ["Course", 53], ["Chute", 50], ["Saut", 52], ["Nage", 55], ["Escalade", 48], ["Repos", 51]]],
   ];
   const SCALES = [["height", "Hauteur"], ["width", "Largeur"], ["head", "Tête"], ["proportion", "Proportions"], ["bodyType", "Type de corps"]];
@@ -57,6 +58,7 @@
     .sl{display:grid;grid-template-columns:130px minmax(0,1fr) 52px;gap:12px;align-items:center;margin:10px 0;font-weight:700}
     .sl input{padding:0;background:transparent;border:0}
     .lt{margin:0 0 6px;font-size:16px}
+    .wheel{margin:0}button.c.sel{border-color:#335fff;box-shadow:0 0 0 2px #335fff}.hint{margin:0 0 10px;color:var(--rs-mut,#9a9c9e);font-size:12.5px;font-weight:700}
   `;
 
   window.RSOwnAvatar = (ctx) => {
@@ -75,7 +77,10 @@
     const top = el("div", { class: "top" }), sub = el("div", { class: "sub" });
     const panel = el("div");
     body.replaceChildren(el("style", {}, CSS),
-      el("div", { class: "hd" }, el("h1", {}, "Avatar"), el("span", { class: "sp" }), el("a", { class: "b", href: "/catalog" }, t("Obtenir plus"))),
+      el("div", { class: "hd" }, el("h1", {}, "Avatar"), el("span", { class: "sp" }),
+        el("button", { class: "b", type: "button", onclick: async (e) => { if (await change({ type: "av:redraw" }, e.currentTarget)) say(t("Image de ton avatar redessinée ✓")); } }, t("Redessiner")),
+        el("a", { class: "b", href: orig }, t("Looks et ajustements ↗")),
+        el("a", { class: "b", href: "/catalog" }, t("Obtenir plus"))),
       el("div", { class: "av" },
         el("div", { class: "left" }, el("slot", { name: "av" }), el("div", { class: "sec", style: "margin:12px 0 0" }, el("h2", { class: "lt" }, t("Porté actuellement")), worn, typeRow)),
         el("div", {}, msg, el("div", { class: "bar" }, top, sub), panel)));
@@ -149,6 +154,7 @@
       const bundle = x.kind === "bundle";
       return el("button", { class: "c", type: "button", title: x.n, "data-id": x.id, "data-kind": x.kind, onclick: (e) => {
         const b = e.currentTarget;
+        if (x.kind === "outfit") return change({ type: "av:outfit:wear", id: x.id }, b);
         change(b.classList.contains("on") ? { type: "av:remove", id: x.id } : { type: "av:wear", id: x.id, bundle }, b);
       } }, el("span", { class: "im" }, okImg(x.i) ? el("img", { src: x.i, alt: "", loading: "lazy", decoding: "async" }) : false), el("b", {}, x.n));
     }
@@ -266,12 +272,53 @@
         sliders.length && state.type === "R15" ? sliders : empty(t("Les tailles se règlent avec un avatar R15."))));
     }
 
+    // ---------- roue des emotes ----------
+    function openEmotes() {
+      let slots = [], mine = [], pick = 0, next = "";
+      const wheel = el("div", { class: "grid wheel" }), list = el("div", { class: "grid" }), more = el("div", { class: "foot" });
+      panel.replaceChildren(el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Ta roue d'emotes"))), el("p", { class: "hint" }, t("Choisis une case, puis une emote en dessous.")), wheel),
+        list, more);
+      const picture = (i) => el("span", { class: "im" }, okImg(i) ? el("img", { src: i, alt: "", loading: "lazy" }) : false);
+      function paintWheel() {
+        wheel.replaceChildren(...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => {
+          const s = slots.find((x) => x.position === n);
+          return el("div", { class: "cell" },
+            el("button", { class: "c" + (pick === n ? " sel" : ""), type: "button", "aria-pressed": pick === n ? "true" : "false", onclick: () => { pick = pick === n ? 0 : n; paintWheel(); } }, picture(s && s.i), el("b", {}, n + ". " + (s ? s.n : t("Vide")))),
+            s ? el("button", { class: "x", type: "button", title: t("Retirer"), "aria-label": t("Retirer") + " " + s.n, onclick: async () => { if (await change({ type: "av:emote:clear", position: n })) loadSlots(); } }, "×") : false);
+        }));
+      }
+      async function put(x, node) {
+        const free = [1, 2, 3, 4, 5, 6, 7, 8].find((n) => !slots.some((s) => s.position === n));
+        const position = pick || free;
+        if (!position) return say(t("Roue pleine : choisis d'abord la case à remplacer."), true);
+        if (await change({ type: "av:emote:set", id: x.id, position }, node)) { pick = 0; loadSlots(); }
+      }
+      const emoteCard = (x) => el("button", { class: "c", type: "button", title: x.n, onclick: (e) => put(x, e.currentTarget) }, picture(x.i), el("b", {}, x.n));
+      async function loadSlots() {
+        const r = await send({ type: "av:emotes" });
+        if (cat !== "emotes" || !wheel.isConnected) return;
+        if (!r.ok) return say(t("La roue d'emotes n'a pas pu être chargée.") + why(r), true);
+        slots = r.slots; paintWheel();
+      }
+      async function loadMine(cursor) {
+        const r = await send({ type: "av:items", cat: 61, cursor });
+        if (cat !== "emotes" || !list.isConnected) return;
+        if (!r.ok) { more.replaceChildren(empty(t("L'inventaire n'a pas pu être chargé.") + why(r), () => loadMine(cursor))); return; }
+        mine = mine.concat(r.items); next = r.next;
+        list.append(...r.items.map(emoteCard));
+        more.replaceChildren(!mine.length ? empty(t("Tu n'as pas encore d'emote.")) : next ? el("button", { class: "b", type: "button", onclick: () => loadMine(next) }, t("Voir plus")) : "");
+      }
+      paintWheel();
+      loadSlots();
+      loadMine("");
+    }
+
     function view() {
       token++;
       if (cat === "outfits") openOutfits();
       else if (cat === "skin") openSkin();
       else if (cat === "scale") openScale();
-      else if (cat === "emotes") panel.replaceChildren(empty(t("Les emotes se règlent sur la page de Roblox."), false), el("div", { class: "foot" }, el("a", { class: "b", href: orig }, t("Ouvrir la page Roblox"))));
+      else if (cat === "emotes") openEmotes();
       else openItems();
     }
 
