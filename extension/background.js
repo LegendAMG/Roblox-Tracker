@@ -1847,6 +1847,11 @@ async function pgMenu() {
   const one = (c) => ({ name: c.name, tax: c.taxonomy || "" });
   return { cats: (d.categories || []).filter((c) => c.name && c.taxonomy).map((c) => Object.assign(one(c), { subs: (c.subcategories || []).filter((s) => s.name && s.taxonomy).map(one) })) };
 }
+let pgAllMem = "";
+async function pgAllTax() {
+  if (!pgAllMem) { try { const c = (await pgMenu()).cats.find((x) => x.name === "All"); pgAllMem = (c && c.tax) || ""; } catch (e) { /* sans la catégorie */ } }
+  return pgAllMem;
+}
 const pgCreatorMem = new Map();
 // « Créateur » du Marketplace : un pseudo de joueur, sinon le nom d'une communauté (nom exact d'abord)
 async function pgCreator(name) {
@@ -1884,6 +1889,8 @@ async function pgCatalog(q) {
   const int = (v, lo, hi) => (v !== "" && v != null && Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Math.trunc(Number(v)))) : null);
   u.searchParams.set("limit", "30");
   if (/^[A-Za-z0-9_-]{1,40}$/.test(q.taxonomy || "")) u.searchParams.set("taxonomy", q.taxonomy);
+  // sans catégorie, Roblox cherche dans « Tout » : sans ça il ne sort que de vieux objets gratuits
+  else { const all = await pgAllTax(); if (all) u.searchParams.set("taxonomy", all); }
   if (q.keyword) u.searchParams.set("keyword", String(q.keyword).slice(0, 60));
   const topics = pgTopicList(q.topics);
   if (topics.length) u.searchParams.set("topics", topics.join(","));
