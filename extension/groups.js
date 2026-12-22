@@ -167,12 +167,14 @@
     }
   }
   addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+  window.RSGroups = { open };
 
   // le bouton, sous la recherche « mes communautés » ; ailleurs sur la page des communautés, en bas à droite
   let since = 0;
   function ensureButton() {
     const old = document.getElementById("rsuivi-groups-btn");
-    if (!here() || !myId()) { if (old) old.remove(); since = 0; return; }
+    // sur notre page Communautés, le bouton est déjà dans la page
+    if (!here() || !myId() || document.getElementById("rsuivi-page")) { if (old) old.remove(); since = 0; return; }
     const search = document.querySelector(".groups-list-search");
     if (old && (old.dataset.fixed !== "1" || !search)) return;
     since = since || Date.now();

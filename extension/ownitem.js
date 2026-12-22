@@ -27,6 +27,7 @@
     .gl input{flex:none;margin:0 0 6px}
     .gl h3{margin:0 0 6px;font-size:19px;font-weight:800}.gl h4{margin:10px 8px 2px;font-size:12px;font-weight:800;color:var(--rs-mut,#9a9c9e)}
     .gl a span{display:flex;flex-direction:column;min-width:0}.gl a span b{font-size:13px;font-weight:800;overflow:hidden;text-overflow:ellipsis}.gl a span small{font-size:11px;font-weight:600;color:var(--rs-mut,#9a9c9e);overflow:hidden;text-overflow:ellipsis}
+    .gl button.b{flex:none;justify-content:center;margin:0;padding:0 16px;min-height:38px;border-radius:10px;font-weight:800;font-size:12.5px;background:var(--rs-bg,#232527);border:1px solid var(--rs-bd,#3a3d40)}
     .gl a.b{justify-content:center;margin:10px 0 2px;padding:0 16px;min-height:38px;border-radius:10px;font-weight:800;font-size:12.5px;background:var(--rs-bg,#232527);border:1px solid var(--rs-bd,#3a3d40)}
     .tags{margin:8px 0 0}
     .bio{margin:0 0 4px;max-width:760px}.bio.cut{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
@@ -146,6 +147,7 @@
     find.addEventListener("input", list);
     side.append(el("h3", {}, t("Communautés")), find, links,
       el("a", { class: "b", href: "/communities/create" }, t("Créer une communauté")),
+      el("button", { class: "b", type: "button", onclick: () => window.RSGroups && window.RSGroups.open() }, t("Quitter plusieurs communautés")),
       el("a", { href: "/search/communities?keyword=" }, el("span", {}, t("Découvrir d'autres communautés"))));
     async function loadMine() {
       if (!uid) return;

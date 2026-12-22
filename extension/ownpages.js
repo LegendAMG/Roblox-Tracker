@@ -119,11 +119,20 @@
   const recall = (key) => (saved[key] && Date.now() - saved[key].t < 7 * 86400000 ? saved[key].d : null);
 
   // ---------- briques communes ----------
-  const card = (href, img, name, sub, o) => el("a", { class: "c" + (o && o.cls ? " " + o.cls : ""), href },
+  // survol d'un joueur : la même carte que sur l'accueil (jeu, serveur, compteurs)
+  function hover(a, href, img, name, sub) {
+    const m = /^\/users\/(\d+)\/profile$/.exec(href);
+    if (!m) return a;
+    const who = { id: Number(m[1]), name: String(typeof sub === "string" && sub[0] === "@" ? sub.slice(1) : name), display: String(name), thumb: okImg(img) ? img : "" };
+    a.addEventListener("mouseenter", () => { if (window.RS && RS.friendCard) RS.friendCard.over(who, a, { below: true, chat: false }); });
+    a.addEventListener("mouseleave", () => { if (window.RS && RS.friendCard) RS.friendCard.leave(); });
+    return a;
+  }
+  const card = (href, img, name, sub, o) => hover(el("a", { class: "c" + (o && o.cls ? " " + o.cls : ""), href },
     el("span", { class: "im" }, okImg(img) ? el("img", { src: img, alt: "", loading: "lazy", decoding: "async" }) : false, o && o.tag ? el("em", {}, o.tag) : false, o && o.limited ? el("span", { class: "lim" }, window.RSBadges.limited(o.unique)) : false),
     el("b", { title: name }, name, o && o.badges),
     o && o.price != null ? el("small", { class: "p" }, o.price) : false,
-    sub ? el("small", {}, sub) : false);
+    sub ? el("small", {}, sub) : false), href, img, name, sub);
   const skeleton = (n) => el("div", { class: "grid" }, Array.from({ length: n }, () => el("div", { class: "sk" })));
   const empty = (text, retry) => el("div", { class: "empty" }, text, retry ? el("div", {}, el("button", { class: "b", type: "button", onclick: retry }, t("Réessayer"))) : false);
   const why = (r) => (r && r.error && r.error !== "extension" ? " (" + r.error + ")" : "");
@@ -373,6 +382,7 @@
     const find = el("input", { class: "q", type: "search", placeholder: t("Filtrer mes communautés") });
     const grid = el("div", { class: "grid" }), foot = el("div");
     body.replaceChildren(el("div", { class: "hd" }, el("h1", {}, t("Communautés")), find, el("span", { class: "sp" }),
+      el("button", { class: "b", type: "button", onclick: () => window.RSGroups && window.RSGroups.open() }, t("Quitter plusieurs communautés")),
       el("a", { class: "b", href: "/search/communities?keyword=" }, t("Découvrir d'autres communautés"))), grid, foot);
     function paint() {
       const list = data.groups.filter((g) => !filter || g.n.toLowerCase().includes(filter));
