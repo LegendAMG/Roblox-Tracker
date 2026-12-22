@@ -1128,6 +1128,7 @@
     ["ownCatalog", "Marketplace instantané", "Le Marketplace est le nôtre (catégories, recherche, tri, prix, essayage au survol). Les fiches d'objets et les achats restent chez Roblox.", true],
     ["ownInv", "Inventaire instantané", "L'inventaire est le nôtre : catégories, filtre par nom, affichage immédiat.", true],
     ["ownComms", "Communautés instantanées", "Ta liste, la page d'une communauté et la recherche sont les nôtres. Le forum et l'adhésion restent chez Roblox.", true],
+    ["ownMore", "Messages, échanges, transactions… instantanés", "Messages, échanges, transactions, favoris, badges et pass sur nos pages. Répondre, échanger et acheter restent chez Roblox.", true],
     ["ownAvatar", "Page Avatar instantanée", "Tes objets, tes tenues et ton corps sur notre page, avec l'aperçu 3D à côté. La page Roblox reste accessible en bas.", true],
     ["ownItem", "Fiches d'objets instantanées", "La fiche d'un objet ou d'un pack est la nôtre. L'achat se fait sur la page de Roblox.", true],
     ["ownSearch", "Recherche de joueurs instantanée", "Les résultats de recherche de joueurs sont les nôtres.", true],

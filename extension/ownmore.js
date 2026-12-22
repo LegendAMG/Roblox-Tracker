@@ -1,0 +1,228 @@
+// Nos pages : Messages, Échanges, Transactions, Favoris, fiche d'un badge et d'un pass. Lecture seulement : répondre,
+// accepter un échange ou acheter restent sur les pages de Roblox. Le cadre vient d'ownpages.js.
+// Les messages, échanges et transactions ne sont jamais gardés sur le disque.
+(() => {
+  "use strict";
+  const CSS = `
+    .tabs{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 14px;border-bottom:1px solid var(--rs-bd,#3a3d40)}
+    .tb{all:unset;cursor:pointer;padding:10px 16px;font-weight:800;font-size:14px;color:var(--rs-mut,#9a9c9e);border-bottom:2px solid transparent;margin-bottom:-1px}
+    .tb:hover{color:var(--rs-fg,#f2f4f5)}.tb.on{color:var(--rs-fg,#f2f4f5);border-bottom-color:var(--rs-fg,#f2f4f5)}
+    .rows{display:flex;flex-direction:column;gap:8px}
+    .r{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:14px;background:var(--rs-hv,#2a2c2e);border:1px solid var(--rs-bd,#3a3d40);cursor:pointer;width:100%}
+    .r:hover{border-color:var(--rs-mut,#9a9c9e)}.r.on{border-color:var(--rs-fg,#f2f4f5)}
+    .r>img,.r>i{width:44px;height:44px;border-radius:50%;flex:none;background:var(--rs-hv2,#393b3d)}
+    .r .m{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+    .r b{font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .r small{color:var(--rs-mut,#9a9c9e);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .r em{font-style:normal;font-weight:800;flex:none;text-align:right}
+    .r.unread b{color:var(--rs-fg,#fff)}.dot{width:9px;height:9px;border-radius:50%;background:#335fff;flex:none}
+    .split{display:grid;grid-template-columns:minmax(260px,420px) minmax(0,1fr);gap:16px;align-items:start}
+    @media(max-width:1000px){.split{grid-template-columns:1fr}}
+    .panel{padding:18px;border-radius:16px;border:1px solid var(--rs-bd,#3a3d40);background:color-mix(in srgb,var(--rs-bg,#16181a) 90%,transparent);position:sticky;top:56px}
+    .panel h2{margin:0 0 4px;overflow-wrap:anywhere}
+    .body{white-space:pre-wrap;word-break:break-word;font-size:14px;line-height:1.55;margin:14px 0}
+    .mut{color:var(--rs-mut,#9a9c9e)}
+    .stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin:0 0 14px}
+    .st{padding:12px 14px;border-radius:14px;background:var(--rs-hv,#2a2c2e);border:1px solid var(--rs-bd,#3a3d40)}
+    .st small{display:block;color:var(--rs-mut,#9a9c9e);font-weight:700;font-size:12px}.st b{font-size:20px;font-weight:800}
+    .two{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:800px){.two{grid-template-columns:1fr}}
+    .one{display:grid;grid-template-columns:minmax(200px,300px) minmax(0,1fr);gap:22px;align-items:start}@media(max-width:800px){.one{grid-template-columns:1fr}}
+    .art{aspect-ratio:1;border-radius:18px;background:var(--rs-hv,#2a2c2e);border:1px solid var(--rs-bd,#3a3d40);overflow:hidden}.art img{display:block;width:100%;height:100%;object-fit:contain}
+    .one h1{font-size:30px;margin:0 0 6px;overflow-wrap:anywhere}
+    .price{font-size:26px;font-weight:800;margin:12px 0}
+    .buy{background:#335fff;border-color:transparent;color:#fff}.buy:hover{background:#4a72ff}
+  `;
+  const style = (el) => el("style", {}, CSS);
+  const day = (v, time) => (v ? new Date(v).toLocaleString(RS.locale(), Object.assign({ day: "numeric", month: "short", year: "numeric" }, time ? { hour: "2-digit", minute: "2-digit" } : {})) : "");
+  // texte d'un message de Roblox : on n'en garde que le texte, jamais le HTML
+  const plain = (v) => new DOMParser().parseFromString(String(v || "").replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div)>/gi, "\n"), "text/html").body.textContent || "";
+  const badge = (k, size) => window.RSBadges.one(k, size);
+
+  function tabs(el, list, current, pick) {
+    return el("div", { class: "tabs" }, list.map(([k, label]) => el("button", { type: "button", class: "tb" + (k === current ? " on" : ""), onclick: () => pick(k) }, label)));
+  }
+  const avatarImg = (ctx, u) => (ctx.okImg(u) ? ctx.el("img", { src: u, alt: "", loading: "lazy" }) : ctx.el("i"));
+  const moreButton = (ctx, onclick) => ctx.el("button", { class: "b", type: "button", onclick }, t("Voir plus"));
+  const failed = (ctx, text, r, retry) => ctx.empty(text + ctx.why(r), retry);
+
+  // ---------- Messages ----------
+  function messages(ctx) {
+    const { el, body, send, done, orig } = ctx;
+    let tab = "Inbox", page = 0, token = 0;
+    const top = el("div"), rows = el("div", { class: "rows" }), foot = el("div"), panel = el("div", { class: "panel" });
+    body.replaceChildren(style(el), el("div", { class: "hd" }, el("h1", {}, t("Messages"))), top, el("div", { class: "split" }, el("div", {}, rows, foot), panel));
+    const empty = () => panel.replaceChildren(el("div", { class: "mut" }, t("Choisis un message à gauche.")));
+    function open(m, row) {
+      for (const x of rows.children) x.classList.remove("on");
+      row.classList.add("on");
+      const who = tab === "Sent" ? m.to : m.from;
+      panel.replaceChildren(el("h2", {}, m.subject || t("(sans objet)")),
+        el("div", { class: "mut" }, (tab === "Sent" ? t("À") : t("De")) + " ", el("a", { href: "/users/" + who.id + "/profile" }, who.n), who.v ? badge("verified") : false, who.id === 1 ? badge("admin") : false, " · " + day(m.created, true)),
+        el("div", { class: "body" }, plain(m.body)),
+        el("a", { class: "b", href: orig }, t("Répondre ou archiver sur Roblox")));
+      if (!m.read && tab === "Inbox") { m.read = true; row.classList.remove("unread"); const d = row.querySelector(".dot"); if (d) d.remove(); send({ type: "page:msgread", id: m.id }); }
+    }
+    function row(m) {
+      const who = tab === "Sent" ? m.to : m.from, unread = tab === "Inbox" && !m.read;
+      const b = el("button", { type: "button", class: "r" + (unread ? " unread" : "") }, avatarImg(ctx, who.i),
+        el("span", { class: "m" }, el("b", {}, m.subject || t("(sans objet)")), el("small", {}, who.n, who.v ? badge("verified") : false, who.id === 1 ? badge("admin") : false, " · " + day(m.created)), el("small", {}, plain(m.body).slice(0, 90))),
+        unread ? el("span", { class: "dot" }) : false);
+      b.addEventListener("click", () => open(m, b));
+      return b;
+    }
+    async function load(fresh) {
+      const mine = fresh ? ++token : token;
+      if (fresh) { page = 0; rows.replaceChildren(); empty(); }
+      foot.replaceChildren(el("div", { class: "mut" }, t("Chargement…")));
+      const r = await send({ type: "page:msgs", tab, page });
+      if (mine !== token) return;
+      done();
+      if (!r.ok) { foot.replaceChildren(failed(ctx, t("Les messages n'ont pas pu être chargés."), r, () => load(fresh))); return; }
+      rows.append(...r.items.map(row));
+      page++;
+      foot.replaceChildren(!rows.childElementCount ? el("div", { class: "mut" }, t("Aucun message.")) : page < r.pages ? moreButton(ctx, () => load(false)) : "");
+    }
+    function pick(k) { tab = k; top.replaceChildren(tabs(el, [["Inbox", t("Reçus")], ["Sent", t("Envoyés")], ["Archive", t("Archivés")]], tab, pick)); load(true); }
+    pick("Inbox");
+  }
+
+  // ---------- Échanges ----------
+  const TRADE_STATUS = { Open: "En attente", Pending: "En attente", Completed: "Terminé", Expired: "Expiré", Declined: "Refusé", RejectedDueToError: "Refusé", Countered: "Contre-proposé", Processing: "En cours" };
+  function trades(ctx) {
+    const { el, body, send, done, orig, num, slug, card } = ctx;
+    let tab = "inbound", cursor = "", token = 0;
+    const top = el("div"), rows = el("div", { class: "rows" }), foot = el("div"), panel = el("div", { class: "panel" });
+    body.replaceChildren(style(el), el("div", { class: "hd" }, el("h1", {}, t("Échanges")), el("span", { class: "sp" }), el("a", { class: "b", href: orig }, t("Gérer sur Roblox"))), top,
+      el("div", { class: "split" }, el("div", {}, rows, foot), panel));
+    const empty = () => panel.replaceChildren(el("div", { class: "mut" }, t("Choisis un échange à gauche.")));
+    async function open(x, row) {
+      for (const y of rows.children) y.classList.remove("on");
+      row.classList.add("on");
+      panel.replaceChildren(el("div", { class: "mut" }, t("Chargement…")));
+      const r = await send({ type: "page:trade", id: x.id });
+      if (!row.classList.contains("on")) return;
+      if (!r.ok) { panel.replaceChildren(failed(ctx, t("Cet échange n'a pas pu être chargé."), r, () => open(x, row))); return; }
+      const side = (o) => el("div", {}, el("h2", {}, o.mine ? t("Tu donnes") : t("Tu reçois")),
+        el("div", { class: "mut" }, t("Valeur") + " : R$ " + num(o.value) + (o.robux ? " + " + num(o.robux) + " Robux" : "")),
+        el("div", { class: "grid" }, o.items.map((i) => card(i.id ? "/catalog/" + i.id + "/" + slug(i.n) : "#", i.i, i.n, i.rap ? "RAP R$ " + num(i.rap) : "", { limited: true }))));
+      const give = r.offers.find((o) => o.mine) || r.offers[0], get = r.offers.find((o) => o !== give);
+      panel.replaceChildren(el("h2", {}, x.n, x.v ? badge("verified") : false),
+        el("div", { class: "mut" }, (TRADE_STATUS[x.status] ? t(TRADE_STATUS[x.status]) : x.status) + " · " + day(x.created, true)),
+        el("div", { class: "two" }, give ? side(give) : false, get ? side(get) : false),
+        el("a", { class: "b", href: orig }, t("Répondre à l'échange sur Roblox")));
+    }
+    function row(x) {
+      const b = el("button", { type: "button", class: "r" }, avatarImg(ctx, x.i),
+        el("span", { class: "m" }, el("b", {}, x.n, x.v ? badge("verified") : false), el("small", {}, (TRADE_STATUS[x.status] ? t(TRADE_STATUS[x.status]) : x.status) + " · " + day(x.created))));
+      b.addEventListener("click", () => open(x, b));
+      return b;
+    }
+    async function load(fresh) {
+      const mine = fresh ? ++token : token;
+      if (fresh) { cursor = ""; rows.replaceChildren(); empty(); }
+      foot.replaceChildren(el("div", { class: "mut" }, t("Chargement…")));
+      const r = await send({ type: "page:trades", tab, cursor });
+      if (mine !== token) return;
+      done();
+      if (!r.ok) { foot.replaceChildren(failed(ctx, t("Les échanges n'ont pas pu être chargés."), r, () => load(fresh))); return; }
+      rows.append(...r.items.map(row));
+      cursor = r.next;
+      foot.replaceChildren(!rows.childElementCount ? el("div", { class: "mut" }, t("Aucun échange.")) : cursor ? moreButton(ctx, () => load(false)) : "");
+    }
+    function pick(k) { tab = k; top.replaceChildren(tabs(el, [["inbound", t("Reçus")], ["outbound", t("Envoyés")], ["completed", t("Terminés")], ["inactive", t("Inactifs")]], tab, pick)); load(true); }
+    pick("inbound");
+  }
+
+  // ---------- Transactions ----------
+  function transactions(ctx) {
+    const { el, body, send, done, num, slug } = ctx;
+    let tab = "Purchase", span = "Month", cursor = "", token = 0, tokenSum = 0;
+    const sums = el("div", { class: "stats" }), top = el("div"), rows = el("div", { class: "rows" }), foot = el("div");
+    const pickSpan = el("select", { "aria-label": t("Période") }, [["Day", t("24 heures")], ["Week", t("7 jours")], ["Month", t("30 jours")], ["Year", t("1 an")]].map(([v, l]) => el("option", { value: v, selected: v === span }, l)));
+    body.replaceChildren(style(el), el("div", { class: "hd" }, el("h1", {}, t("Transactions")), el("span", { class: "sp" }), pickSpan, el("a", { class: "b", href: "/upgrades/robux" }, t("Acheter des Robux"))), sums, top, rows, foot);
+    async function summary() {
+      const mine = ++tokenSum;
+      const r = await send({ type: "page:txsum", span });
+      if (mine !== tokenSum || !r.ok) return;
+      const box = (label, v) => el("div", { class: "st" }, el("small", {}, label), el("b", {}, num(v) + " R$"));
+      sums.replaceChildren(box(t("Ventes"), r.sales), box(t("Achats"), r.purchases), box(t("Paiements de communauté"), r.group), box(t("Robux achetés"), r.bought), box(t("Commissions"), r.affiliate), box(t("Allocations"), r.stipend));
+    }
+    const link = (x) => (x.itemType === "Asset" || x.itemType === "Bundle" ? (x.itemType === "Bundle" ? "/bundles/" : "/catalog/") + x.itemId + "/" + slug(x.name) : x.itemType === "GamePass" ? "/game-pass/" + x.itemId : x.itemType === "Place" ? "/games/" + x.itemId : "");
+    function row(x) {
+      const href = x.itemId ? link(x) : "";
+      const who = x.agentId ? el("a", { href: (x.agentType === "Group" ? "/communities/" : "/users/") + x.agentId + (x.agentType === "Group" ? "/x" : "/profile") }, x.agent) : x.agent;
+      return el("div", { class: "r" }, avatarImg(ctx, x.i),
+        el("span", { class: "m" }, el("b", {}, href ? el("a", { href }, x.name || t("Robux")) : x.name || t("Robux")), el("small", {}, who, x.place ? " · " + x.place : "", " · " + day(x.created, true), x.pending ? " · " + t("En attente") : "")),
+        el("em", {}, (x.amount > 0 ? "+" : "") + num(x.amount) + " R$"));
+    }
+    async function load(fresh) {
+      const mine = fresh ? ++token : token;
+      if (fresh) { cursor = ""; rows.replaceChildren(); }
+      foot.replaceChildren(el("div", { class: "mut" }, t("Chargement…")));
+      const r = await send({ type: "page:tx", tab, cursor });
+      if (mine !== token) return;
+      done();
+      if (!r.ok) { foot.replaceChildren(failed(ctx, t("Les transactions n'ont pas pu être chargées."), r, () => load(fresh))); return; }
+      rows.append(...r.items.map(row));
+      cursor = r.next;
+      foot.replaceChildren(!rows.childElementCount ? el("div", { class: "mut" }, t("Aucune transaction.")) : cursor ? moreButton(ctx, () => load(false)) : "");
+    }
+    function pick(k) { tab = k; top.replaceChildren(tabs(el, [["Purchase", t("Achats")], ["Sale", t("Ventes")], ["CurrencyPurchase", t("Robux achetés")], ["GroupPayout", t("Paiements de communauté")], ["TradeRobux", t("Échanges")], ["PremiumStipend", t("Allocations")]], tab, pick)); load(true); }
+    pickSpan.addEventListener("change", () => { span = pickSpan.value; summary(); });
+    pick("Purchase");
+    summary();
+  }
+
+  // ---------- Favoris (jeux) ----------
+  function favorites(ctx, userId) {
+    const { el, body, send, done, num, slug, card, orig } = ctx;
+    let cursor = "";
+    const grid = el("div", { class: "grid" }), foot = el("div");
+    body.replaceChildren(style(el), el("div", { class: "hd" }, el("h1", {}, t("Jeux favoris")), el("span", { class: "sp" }),
+      el("a", { class: "b", href: "/users/" + userId + "/profile" }, t("Voir le profil")), el("a", { class: "b", href: orig }, t("Autres favoris sur Roblox"))), grid, foot);
+    async function load() {
+      foot.replaceChildren(el("div", { class: "mut" }, t("Chargement…")));
+      const r = await send({ type: "page:favgames", uid: userId, cursor });
+      done();
+      if (!r.ok) { foot.replaceChildren(failed(ctx, t("Les favoris n'ont pas pu être chargés."), r, load)); return; }
+      cursor = r.next;
+      grid.append(...r.items.map((g) => card("/games/" + g.p + "/" + slug(g.n), g.i, g.n, num(g.visits) + " " + t("visites"))));
+      foot.replaceChildren(!grid.childElementCount ? el("div", { class: "mut" }, t("Aucun jeu favori visible.")) : cursor ? moreButton(ctx, load) : "");
+    }
+    load();
+  }
+
+  // ---------- fiche d'un badge ou d'un pass ----------
+  function sheet(ctx, type, id) {
+    const { el, body, send, done, num, slug, okImg, orig, recall, remember } = ctx;
+    const box = el("div"), key = type + ":" + id;
+    body.replaceChildren(style(el), box);
+    const stat = (label, v) => el("div", { class: "st" }, el("small", {}, label), el("b", {}, v));
+    function paint(x) {
+      document.title = x.n + " - Roblox";
+      const art = el("div", { class: "art" }, okImg(x.i) ? el("img", { src: x.i, alt: "" }) : false);
+      const game = x.gameId ? el("a", { class: "b", href: "/games/" + x.gameId + "/" + slug(x.game || "x") }, x.game || t("Voir le jeu")) : false;
+      const right = type === "badge"
+        ? [el("h1", {}, x.n), el("div", { class: "body" }, x.desc || t("Pas encore de description.")),
+            el("div", { class: "stats" }, stat(t("Rareté"), x.rate != null ? (Math.round(x.rate * 1000) / 10) + " %" : "—"), stat(t("Obtenu au total"), num(x.total)), stat(t("Obtenu hier"), num(x.yesterday)), stat(t("Créé le"), day(x.created))),
+            el("div", { class: "price" }, x.owned ? t("Tu l'as") + (x.awarded ? " · " + day(x.awarded) : "") + " ✓" : t("Tu ne l'as pas encore")), game]
+        : [el("h1", {}, x.n), el("div", { class: "mut" }, x.creatorId ? [t("Par") + " ", el("a", { href: (x.creatorGroup ? "/communities/" : "/users/") + x.creatorId + (x.creatorGroup ? "/x" : "/profile") }, x.creator), x.verified ? badge("verified") : false] : ""),
+            el("div", { class: "price" }, x.owned ? t("Tu l'as") + " ✓" : x.sale ? (x.price > 0 ? "R$ " + num(x.price) : t("Gratuit")) : t("Hors vente")),
+            x.owned || !x.sale ? false : el("a", { class: "b buy", href: orig }, t("Acheter sur Roblox")),
+            el("div", { class: "body" }, x.desc || t("Pas encore de description.")), game];
+      box.replaceChildren(el("div", { class: "one" }, art, el("div", {}, right)));
+    }
+    async function load() {
+      const old = recall(key);
+      if (old) { done(); paint(old); }
+      const r = await send({ type: type === "badge" ? "page:badge" : "page:pass", id });
+      done();
+      if (!r.ok) { if (!old) box.replaceChildren(failed(ctx, t("Cette page n'a pas pu être chargée."), r, load)); return; }
+      remember(key, r);
+      paint(r);
+    }
+    load();
+  }
+
+  window.RSOwnMore = { messages, trades, transactions, favorites, badge: (ctx, id) => sheet(ctx, "badge", id), pass: (ctx, id) => sheet(ctx, "pass", id) };
+})();

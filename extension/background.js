@@ -2034,6 +2034,94 @@ async function pgGroup(id) {
     rank: (mine && mine.role && mine.role.rank) || 0,
   };
 }
+// ---------- Messages, Échanges, Transactions, Favoris, Badge, Pass (lecture ; rien n'est gardé sur le disque) ----------
+const headsOf = (ids) => iconsFor("users/avatar-headshot", "userIds", [...new Set(ids.filter((x) => x > 0))], "150x150");
+async function pgMore(msg) {
+  const me = await getMe();
+  if (!me) throw new Error(L("non connecté", "not signed in"));
+  const id = Number(msg.id), hasId = Number.isSafeInteger(id) && id > 0;
+  const cur = msg.cursor ? "&cursor=" + encodeURIComponent(String(msg.cursor).slice(0, 500)) : "";
+  const soft = (p) => p.catch(() => null);
+  const t = msg.type;
+  if (t === "page:msgs") {
+    const tab = ["Inbox", "Sent", "Archive"].includes(msg.tab) ? msg.tab : "Inbox", page = Math.max(0, Math.min(500, Number(msg.page) || 0));
+    const d = await api(`https://privatemessages.roblox.com/v1/messages?pageNumber=${page}&pageSize=20&messageTab=${tab}`);
+    const rows = d.collection || [], heads = await headsOf(rows.flatMap((m) => [m.sender && m.sender.id, m.recipient && m.recipient.id]));
+    const who = (u) => ({ id: (u && u.id) || 0, n: (u && (u.displayName || u.name)) || "Roblox", v: !!(u && u.hasVerifiedBadge), i: heads[u && u.id] || "" });
+    return { pages: d.totalPages || 0, items: rows.map((m) => ({ id: m.id, from: who(m.sender), to: who(m.recipient), subject: m.subject || "", body: String(m.body || "").slice(0, 20000), created: m.created, read: !!m.isRead })) };
+  }
+  if (t === "page:msgread" && hasId) { await api("https://privatemessages.roblox.com/v1/messages/mark-read", { method: "POST", body: JSON.stringify({ messageIds: [id] }) }); return {}; }
+  if (t === "page:trades") {
+    const tab = ["inbound", "outbound", "completed", "inactive"].includes(msg.tab) ? msg.tab : "inbound";
+    const d = await api(`https://trades.roblox.com/v1/trades/${tab}?limit=25&sortOrder=Desc${cur}`);
+    const rows = d.data || [], heads = await headsOf(rows.map((x) => x.user && x.user.id));
+    return { next: d.nextPageCursor || "", items: rows.map((x) => ({ id: x.id, n: (x.user && (x.user.displayName || x.user.name)) || "", v: !!(x.user && x.user.hasVerifiedBadge), i: heads[x.user && x.user.id] || "", status: x.status || "", created: x.created })) };
+  }
+  if (t === "page:trade" && hasId) {
+    const d = await api(`https://trades.roblox.com/v1/trades/${id}`);
+    const offers = d.offers || [];
+    const all = offers.flatMap((o) => o.userAssets || o.items || []);
+    const icons = await iconsFor("assets", "assetIds", all.map((a) => a.assetId).filter(Boolean), "150x150");
+    return { offers: offers.map((o) => {
+      const items = (o.userAssets || o.items || []).map((a) => ({ id: a.assetId || 0, n: a.name || a.assetName || "", rap: a.recentAveragePrice || 0, i: icons[a.assetId] || "" }));
+      return { mine: !!(o.user && o.user.id === me.id), robux: o.robux || 0, value: items.reduce((s, x) => s + x.rap, 0), items };
+    }) };
+  }
+  if (t === "page:tx") {
+    const tab = ["Purchase", "Sale", "CurrencyPurchase", "GroupPayout", "TradeRobux", "PremiumStipend"].includes(msg.tab) ? msg.tab : "Purchase";
+    const d = await api(`https://economy.roblox.com/v2/users/${me.id}/transactions?transactionType=${tab}&limit=25${cur}`);
+    const rows = d.data || [];
+    const det = (x) => x.details || {};
+    const ids = (type) => rows.filter((x) => det(x).type === type && det(x).id).map((x) => det(x).id);
+    const [a, b, g] = await Promise.all([
+      iconsFor("assets", "assetIds", ids("Asset"), "150x150"), iconsFor("bundles/thumbnails", "bundleIds", ids("Bundle"), "150x150"), iconsFor("game-passes", "gamePassIds", ids("GamePass"), "150x150"),
+    ]);
+    const art = (x) => (det(x).type === "Asset" ? a : det(x).type === "Bundle" ? b : det(x).type === "GamePass" ? g : {})[det(x).id] || "";
+    const people = await headsOf(rows.filter((x) => x.agent && x.agent.type === "User" && !art(x)).map((x) => x.agent.id));
+    return { next: d.nextPageCursor || "", items: rows.map((x) => ({
+      name: det(x).name || "", itemId: det(x).id || 0, itemType: det(x).type || "", place: (det(x).place && det(x).place.name) || "",
+      agent: (x.agent && x.agent.name) || "", agentId: (x.agent && x.agent.id) || 0, agentType: (x.agent && x.agent.type) || "",
+      amount: (x.currency && x.currency.amount) || 0, created: x.created, pending: !!x.isPending, i: art(x) || people[x.agent && x.agent.id] || "",
+    })) };
+  }
+  if (t === "page:txsum") {
+    const span = ["Day", "Week", "Month", "Year"].includes(msg.span) ? msg.span : "Month";
+    const d = await api(`https://economy.roblox.com/v2/users/${me.id}/transaction-totals?timeFrame=${span}&transactionType=summary`);
+    return { sales: d.salesTotal || 0, purchases: d.purchasesTotal || 0, affiliate: d.affiliateSalesTotal || 0, group: d.groupPayoutsTotal || 0, bought: d.currencyPurchasesTotal || 0, stipend: d.premiumStipendsTotal || 0 };
+  }
+  if (t === "page:favgames") {
+    const uid = Number(msg.uid) || me.id;
+    const d = await api(`https://games.roblox.com/v2/users/${uid}/favorite/games?accessFilter=2&limit=50&sortOrder=Desc${cur}`);
+    const rows = (d.data || []).filter((x) => x.id && x.rootPlace), icons = await iconsFor("games/icons", "universeIds", rows.map((x) => x.id), "256x256");
+    return { next: d.nextPageCursor || "", items: rows.map((x) => ({ p: x.rootPlace.id, n: x.name || "", visits: x.placeVisits || 0, i: icons[x.id] || "" })) };
+  }
+  if (t === "page:badge" && hasId) {
+    const [d, icons, has, when] = await Promise.all([
+      api(`https://badges.roblox.com/v1/badges/${id}`),
+      iconsFor("badges/icons", "badgeIds", [id], "150x150"),
+      soft(api(`https://inventory.roblox.com/v1/users/${me.id}/items/Badge/${id}`)),
+      soft(api(`https://badges.roblox.com/v1/users/${me.id}/badges/awarded-dates?badgeIds=${id}`)),
+    ]);
+    if (!d || !d.id) throw new Error(L("introuvable", "not found"));
+    const s = d.statistics || {}, u = d.awardingUniverse || {};
+    return { n: d.displayName || d.name || "", desc: d.displayDescription || d.description || "", i: icons[id] || "", rate: typeof s.winRatePercentage === "number" ? s.winRatePercentage : null,
+      total: s.awardedCount || 0, yesterday: s.pastDayAwardedCount || 0, created: d.created, gameId: u.rootPlaceId || 0, game: u.name || "",
+      owned: !!(has && has.data && has.data.length), awarded: (when && when.data && when.data[0] && when.data[0].awardedDate) || "" };
+  }
+  if (t === "page:pass" && hasId) {
+    const [d, icons, has] = await Promise.all([
+      api(`https://apis.roblox.com/game-passes/v1/game-passes/${id}/product-info`),
+      iconsFor("game-passes", "gamePassIds", [id], "150x150"),
+      soft(api(`https://inventory.roblox.com/v1/users/${me.id}/items/GamePass/${id}`)),
+    ]);
+    if (!d || !d.Name) throw new Error(L("introuvable", "not found"));
+    const c = d.Creator || {};
+    return { n: d.DisplayName || d.Name || "", desc: d.DisplayDescription || d.Description || "", i: icons[id] || "", price: d.PriceInRobux || 0, sale: !!d.IsForSale,
+      creator: c.Name || "", creatorId: c.CreatorTargetId || c.Id || 0, creatorGroup: c.CreatorType === "Group", verified: !!c.HasVerifiedBadge,
+      owned: !!(has && has.data && has.data.length), gameId: 0, game: "" };
+  }
+  throw new Error("bad request");
+}
 // membres d'une communauté, par rôle (lecture seule)
 async function pgGroupMembers(id, roleId, cursor) {
   const d = await api(`https://groups.roblox.com/v1/groups/${id}/roles/${roleId}/users?limit=50&sortOrder=Asc` + (cursor ? "&cursor=" + encodeURIComponent(String(cursor).slice(0, 500)) : ""));
@@ -2998,6 +3086,7 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
           else if (msg.type === "page:group" && hasId) v = await pgGroup(id);
           else if (msg.type === "page:gmembers" && hasId && Number.isSafeInteger(Number(msg.role)) && Number(msg.role) > 0) v = await pgGroupMembers(id, Number(msg.role), msg.cursor);
           else if (msg.type === "page:search" && (msg.kind === "users" || msg.kind === "communities")) v = await pgSearch(msg.kind, msg.keyword);
+          else if (/^page:(msgs|msgread|trades|trade|tx|txsum|favgames|badge|pass)$/.test(msg.type)) v = await pgMore(msg);
           send(v ? Object.assign({ ok: true }, v) : { ok: false, error: "bad request" });
         } catch (e) { send({ ok: false, status: e.status || 0, error: e.status ? "HTTP " + e.status : String((e && e.message) || e) }); }
       } else if (/^av:/.test(msg.type)) {

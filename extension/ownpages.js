@@ -20,6 +20,12 @@
   // le forum, la boutique… d'une communauté restent ceux de Roblox (adresse après « #! »)
   else if ((m = /^\/communities\/(\d+)(\/[^/]*)?$/i.exec(path)) && (!location.hash || /^#!\/about\b/.test(location.hash))) { KIND = "group"; ID = Number(m[1]); }
   else if ((m = /^\/search\/(users|communities)$/i.exec(path))) { KIND = "search"; ID = m[1].toLowerCase(); }
+  else if (path === "/my/messages") KIND = "messages";
+  else if (path === "/trades") KIND = "trades";
+  else if (path === "/transactions") KIND = "transactions";
+  else if ((m = /^\/badges\/(\d+)(\/[^/]*)?$/i.exec(path))) { KIND = "badge"; ID = Number(m[1]); }
+  else if ((m = /^\/game-pass\/(\d+)(\/[^/]*)?$/i.exec(path))) { KIND = "pass"; ID = Number(m[1]); }
+  else if ((m = /^\/users\/(\d+)\/favorites$/i.exec(path)) && (!location.hash || /^#!\/places\b/.test(location.hash))) { KIND = "favorites"; ID = Number(m[1]); }
   if (!KIND) return;
   // « voir la page de Roblox » : Roblox perd parfois « ?rs=orig » en route, on s'en souvient quelques secondes
   const ORIG = KIND + ":" + ID;
@@ -29,7 +35,9 @@
   } catch (e) { /* stockage bloqué */ }
   // un filtre du Marketplace qu'on ne connaît pas : on laisse sa page à Roblox
   if (KIND === "catalog" && [...low].some(([k, v]) => !(["keyword", "taxonomy", "sorttype", "salestypefilter", "creatorname", "includenotforsale"].includes(k) || (k === "category" && (v === "1" || v === "All"))))) return;
-  const OPT = { charts: "ownCharts", catalog: "ownCatalog", inv: "ownInv", comms: "ownComms", avatar: "ownAvatar", item: "ownItem", group: "ownComms", search: ID === "users" ? "ownSearch" : "ownComms" }[KIND];
+  const OPT = { charts: "ownCharts", catalog: "ownCatalog", inv: "ownInv", comms: "ownComms", avatar: "ownAvatar", item: "ownItem", group: "ownComms", search: ID === "users" ? "ownSearch" : "ownComms", messages: "ownMore", trades: "ownMore", transactions: "ownMore", badge: "ownMore", pass: "ownMore", favorites: "ownMore" }[KIND];
+  // ces pages de Roblox n'ont pas toujours ton identifiant : le service le demande lui-même
+  const NOID = /^(avatar|messages|trades|transactions|badge|pass|favorites)$/.test(KIND);
 
   const html = document.documentElement;
   const send = (m) => new Promise((res) => {
@@ -384,7 +392,7 @@
   }
 
   // ---------- mise en place ----------
-  const TITLES = { charts: "Charts", catalog: "Marketplace", inv: "Inventaire", comms: "Communautés", avatar: "Avatar", item: "Marketplace", group: "Communautés", search: ID === "users" ? "Joueurs" : "Communautés" };
+  const TITLES = { charts: "Charts", catalog: "Marketplace", inv: "Inventaire", comms: "Communautés", avatar: "Avatar", item: "Marketplace", group: "Communautés", search: ID === "users" ? "Joueurs" : "Communautés", messages: "Messages", trades: "Échanges", transactions: "Transactions", badge: "Badges", pass: "Pass", favorites: "Jeux favoris" };
   function tick() {
     if (started || !optsReady) return;
     if (opts[OPT] === false) { mo.disconnect(); return; }
@@ -394,7 +402,7 @@
     const bare = !content;
     if (bare && KIND !== "avatar" && document.readyState === "loading") return;
     uid = meId();
-    if (!uid && KIND !== "avatar") return;
+    if (!uid && !NOID) return;
     started = true; mo.disconnect();
     host = el("div", { id: "rsuivi-page", class: "rs-themed" });
     root = host.attachShadow({ mode: "open" });
@@ -434,7 +442,9 @@
     const ctx = { uid, host, body, send, el, okImg, empty, why, recall, remember, whenNear, card, num, slug, orig: origUrl(), done: () => { drawn = true; } };
     const avatar = () => window.RSOwnAvatar(ctx);
     ({ charts, catalog, inv: inventory, comms: communities, avatar,
-      item: () => window.RSOwnItem.item(ctx, ID, BUNDLE), group: () => window.RSOwnItem.group(ctx, ID), search: () => window.RSOwnItem.search(ctx, ID, (low.get("keyword") || "").slice(0, 50)) })[KIND]();
+      item: () => window.RSOwnItem.item(ctx, ID, BUNDLE), group: () => window.RSOwnItem.group(ctx, ID), search: () => window.RSOwnItem.search(ctx, ID, (low.get("keyword") || "").slice(0, 50)),
+      messages: () => window.RSOwnMore.messages(ctx), trades: () => window.RSOwnMore.trades(ctx), transactions: () => window.RSOwnMore.transactions(ctx),
+      badge: () => window.RSOwnMore.badge(ctx, ID), pass: () => window.RSOwnMore.pass(ctx, ID), favorites: () => window.RSOwnMore.favorites(ctx, ID) })[KIND]();
     // jamais de chargement sans fin : sans rien au bout de 9 s, la page de Roblox reprend la place
     setTimeout(() => { if (!drawn) location.replace(origUrl()); }, 9000);
   }
