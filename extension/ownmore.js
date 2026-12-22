@@ -192,6 +192,38 @@
     load();
   }
 
+  // ---------- recherche de jeux ----------
+  function games(ctx, keyword) {
+    const { el, body, send, done, num, slug, card } = ctx;
+    let cursor = "", session = "", term = keyword, token = 0;
+    const seen = new Set();
+    const input = el("input", { class: "q", type: "search", placeholder: t("Rechercher un jeu"), value: keyword, maxlength: 50 });
+    const grid = el("div", { class: "grid" }), foot = el("div");
+    const others = el("span", { style: "display:contents" });
+    const go = () => { const v = input.value.trim(); if (v) location.assign("/discover/?Keyword=" + encodeURIComponent(v)); };
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+    body.replaceChildren(style(el), el("div", { class: "hd" }, el("h1", {}, t("Jeux")), input, el("button", { class: "b", type: "button", onclick: go }, t("Rechercher")), el("span", { class: "sp" }), others), grid, foot);
+    others.append(el("a", { class: "b", href: "/search/users?keyword=" + encodeURIComponent(term) }, t("Dans les joueurs")), el("a", { class: "b", href: "/catalog?Keyword=" + encodeURIComponent(term) }, "Marketplace"),
+      el("a", { class: "b", href: "/search/communities?keyword=" + encodeURIComponent(term) }, t("Dans les communautés")));
+    async function load() {
+      const mine = ++token;
+      foot.replaceChildren(el("div", { class: "mut" }, t("Chargement…")));
+      const r = await send({ type: "page:gamesearch", keyword: term, cursor, session });
+      if (mine !== token) return;
+      done();
+      if (!r.ok) { foot.replaceChildren(failed(ctx, t("La recherche n'a pas pu être faite."), r, load)); return; }
+      cursor = r.next; session = r.session || session;
+      for (const g of r.items) {
+        if (seen.has(g.u)) continue;
+        seen.add(g.u);
+        const votes = g.up + g.down;
+        grid.append(card("/games/" + g.p + "/" + slug(g.n), g.i, g.n, (votes ? "👍 " + Math.round((100 * g.up) / votes) + " %  " : "") + "👤 " + num(g.pc), { tag: g.ad ? t("Pub") : "", badges: g.verified ? badge("verified") : false }));
+      }
+      foot.replaceChildren(!grid.childElementCount ? el("div", { class: "mut" }, t("Aucun jeu trouvé.")) : cursor ? moreButton(ctx, load) : "");
+    }
+    load();
+  }
+
   // ---------- fiche d'un badge ou d'un pass ----------
   function sheet(ctx, type, id) {
     const { el, body, send, done, num, slug, okImg, orig, recall, remember } = ctx;
@@ -224,5 +256,5 @@
     load();
   }
 
-  window.RSOwnMore = { messages, trades, transactions, favorites, badge: (ctx, id) => sheet(ctx, "badge", id), pass: (ctx, id) => sheet(ctx, "pass", id) };
+  window.RSOwnMore = { messages, trades, transactions, favorites, games, badge: (ctx, id) => sheet(ctx, "badge", id), pass: (ctx, id) => sheet(ctx, "pass", id) };
 })();

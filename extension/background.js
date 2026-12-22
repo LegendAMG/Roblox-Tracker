@@ -2089,6 +2089,15 @@ async function pgMore(msg) {
     const d = await api(`https://economy.roblox.com/v2/users/${me.id}/transaction-totals?timeFrame=${span}&transactionType=summary`);
     return { sales: d.salesTotal || 0, purchases: d.purchasesTotal || 0, affiliate: d.affiliateSalesTotal || 0, group: d.groupPayoutsTotal || 0, bought: d.currencyPurchasesTotal || 0, stipend: d.premiumStipendsTotal || 0 };
   }
+  if (t === "page:gamesearch") {
+    const term = String(msg.keyword || "").slice(0, 50).trim();
+    if (!term) return { next: "", items: [] };
+    const session = /^[a-z0-9-]{8,40}$/i.test(String(msg.session || "")) ? msg.session : crypto.randomUUID();
+    const d = await api(`https://apis.roblox.com/search-api/omni-search?searchQuery=${encodeURIComponent(term)}&pageType=all&sessionId=${session}` + (msg.cursor ? "&pageToken=" + encodeURIComponent(String(msg.cursor).slice(0, 1000)) : ""));
+    const rows = (d.searchResults || []).flatMap((g) => (g.contentGroupType === "Game" ? g.contents || [] : [])).filter((x) => x.universeId && x.rootPlaceId);
+    const icons = await iconsFor("games/icons", "universeIds", rows.map((x) => x.universeId), "256x256");
+    return { next: d.nextPageToken || "", session, items: rows.map((x) => ({ u: x.universeId, p: x.rootPlaceId, n: x.name || "", pc: x.playerCount || 0, up: x.totalUpVotes || 0, down: x.totalDownVotes || 0, creator: x.creatorName || "", verified: !!x.creatorHasVerifiedBadge, ad: !!x.isSponsored, i: icons[x.universeId] || "" })) };
+  }
   if (t === "page:favgames") {
     const uid = Number(msg.uid) || me.id;
     const d = await api(`https://games.roblox.com/v2/users/${uid}/favorite/games?accessFilter=2&limit=50&sortOrder=Desc${cur}`);
@@ -3086,7 +3095,7 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
           else if (msg.type === "page:group" && hasId) v = await pgGroup(id);
           else if (msg.type === "page:gmembers" && hasId && Number.isSafeInteger(Number(msg.role)) && Number(msg.role) > 0) v = await pgGroupMembers(id, Number(msg.role), msg.cursor);
           else if (msg.type === "page:search" && (msg.kind === "users" || msg.kind === "communities")) v = await pgSearch(msg.kind, msg.keyword);
-          else if (/^page:(msgs|msgread|trades|trade|tx|txsum|favgames|badge|pass)$/.test(msg.type)) v = await pgMore(msg);
+          else if (/^page:(msgs|msgread|trades|trade|tx|txsum|favgames|gamesearch|badge|pass)$/.test(msg.type)) v = await pgMore(msg);
           send(v ? Object.assign({ ok: true }, v) : { ok: false, error: "bad request" });
         } catch (e) { send({ ok: false, status: e.status || 0, error: e.status ? "HTTP " + e.status : String((e && e.message) || e) }); }
       } else if (/^av:/.test(msg.type)) {
