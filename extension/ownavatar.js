@@ -154,7 +154,6 @@
       const bundle = x.kind === "bundle";
       return el("button", { class: "c", type: "button", title: x.n, "data-id": x.id, "data-kind": x.kind, onclick: (e) => {
         const b = e.currentTarget;
-        if (x.kind === "outfit") return change({ type: "av:outfit:wear", id: x.id }, b);
         change(b.classList.contains("on") ? { type: "av:remove", id: x.id } : { type: "av:wear", id: x.id, bundle }, b);
       } }, el("span", { class: "im" }, okImg(x.i) ? el("img", { src: x.i, alt: "", loading: "lazy", decoding: "async" }) : false), el("b", {}, x.n));
     }

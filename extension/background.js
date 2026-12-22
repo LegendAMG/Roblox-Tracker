@@ -1773,17 +1773,26 @@ async function avOutfitSave(name) {
     await set({ outfitSeen: Object.assign({}, mem.outfitSeen, { [me.id]: Object.assign({}, rec, { ids: rec.ids.concat(fresh) }) }) });
   }
 }
-// « Porté récemment » : objets et tenues, les derniers d'abord
-async function avRecent(list) {
-  const type = ["All", "Clothing", "Accessories", "BodyParts", "AvatarAnimations"].includes(list) ? list : "All";
-  const d = await api(`${AV}/v1/recent-items/${type}/list`);
-  const rows = (d.data || []).filter((x) => x.id);
-  const isOutfit = (x) => x.type === "Outfit";
-  const [a, o] = await Promise.all([
-    iconsFor("assets", "assetIds", rows.filter((x) => !isOutfit(x)).map((x) => x.id), "150x150"),
-    iconsFor("users/outfits", "userOutfitIds", rows.filter(isOutfit).map((x) => x.id), "150x150"),
-  ]);
-  return { next: "", items: rows.map((x) => ({ kind: isOutfit(x) ? "outfit" : "asset", id: x.id, n: x.name || "", i: (isOutfit(x) ? o : a)[x.id] || "" })) };
+// « Porté récemment » : la même liste que l'éditeur d'avatar de Roblox
+const AV_WORN = {
+  Clothing: [2, 11, 12, 64, 65, 66, 67, 68, 69, 70, 71, 72],
+  Accessories: [19, 8, 42, 43, 44, 45, 46, 47],
+  BodyParts: [17, 18, 27, 28, 29, 30, 31, 41, 76, 77, 79, 88, 89, 90],
+  AvatarAnimations: [48, 50, 51, 52, 53, 54, 55, 61],
+};
+async function avRecent(list, cursor) {
+  const u = new URL(`${AV}/v1/avatar-inventory`);
+  u.searchParams.set("sortOption", "recentEquipped");
+  u.searchParams.set("pageLimit", "50");
+  (AV_WORN[list] || []).forEach((type, i) => {
+    u.searchParams.set(`itemCategories[${i}].ItemSubType`, type);
+    u.searchParams.set(`itemCategories[${i}].ItemType`, "Asset");
+  });
+  if (cursor) u.searchParams.set("pageToken", cursor);
+  const d = await api(u.toString());
+  const rows = (d.avatarInventoryItems || []).filter((x) => x.itemId && (x.itemCategory || {}).itemType === 1);
+  const icons = await iconsFor("assets", "assetIds", rows.map((x) => x.itemId), "150x150");
+  return { next: d.nextPageToken || "", items: rows.map((x) => ({ kind: "asset", id: x.itemId, n: x.itemName || "", i: icons[x.itemId] || "" })) };
 }
 // la roue des huit emotes
 async function avEmotes() {
@@ -1797,7 +1806,7 @@ async function avHandle(msg) {
   const me = await getMe();
   if (!me) throw new Error(L("non connecté", "not signed in"));
   if (msg.type === "av:state") return avState();
-  if (msg.type === "av:items") return String(msg.cat).startsWith("worn:") ? avRecent(String(msg.cat).slice(5)) : pgInventory(me.id, msg.cat, msg.cursor);
+  if (msg.type === "av:items") return String(msg.cat).startsWith("worn:") ? avRecent(String(msg.cat).slice(5), msg.cursor) : pgInventory(me.id, msg.cat, msg.cursor);
   if (msg.type === "av:emotes") return avEmotes();
   if (msg.type === "av:outfits") return avOutfits(msg.cursor);
   const writes = {
