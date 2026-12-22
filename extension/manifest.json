@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Roblox Tracker",
-  "version": "1.0.14",
+  "version": "1.0.15",
   "description": "Tracks friends, following, followers, badges, presence and games (and who they play with), plus Online Status / Show current game shortcuts, multi-account switcher, pending Robux and a live 3D avatar preview in the Roblox site.",
   "permissions": [
     "storage",
@@ -11,7 +11,8 @@
     "background",
     "cookies",
     "webRequest",
-    "declarativeNetRequestWithHostAccess"
+    "declarativeNetRequestWithHostAccess",
+    "nativeMessaging"
   ],
   "host_permissions": [
     "https://*.roblox.com/*",
@@ -32,6 +33,7 @@
       ],
       "js": [
         "i18n.js",
+        "badges.js",
         "themefix.js",
         "smooth.js",
         "preload.js",
@@ -49,7 +51,9 @@
         "ownhome.js",
         "ownprofile.js",
         "gamepage.js",
-        "ownavatar.js", "ownitem.js", "ownpages.js",
+        "ownavatar.js",
+        "ownitem.js",
+        "ownpages.js",
         "robux.js"
       ],
       "run_at": "document_start"

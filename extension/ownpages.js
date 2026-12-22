@@ -79,6 +79,7 @@
     .c:hover{border-color:var(--rs-mut,#9a9c9e)}
     .c .im{display:block;position:relative;width:100%;aspect-ratio:1;background:var(--rs-hv2,#393b3d)}
     .c .im img{display:block;width:100%;height:100%;object-fit:cover}
+    .c .im .lim{position:absolute;left:6px;bottom:6px;display:flex}
     .c .im em{position:absolute;left:6px;bottom:6px;font-style:normal;font-size:10px;font-weight:800;padding:2px 6px;border-radius:6px;background:rgba(0,0,0,.75);color:#fff}
     .c b{display:block;padding:8px 9px 0;font-size:13px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .c small{display:block;padding:2px 9px 0;font-size:12px;color:var(--rs-mut,#9a9c9e);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -111,8 +112,8 @@
 
   // ---------- briques communes ----------
   const card = (href, img, name, sub, o) => el("a", { class: "c" + (o && o.cls ? " " + o.cls : ""), href },
-    el("span", { class: "im" }, okImg(img) ? el("img", { src: img, alt: "", loading: "lazy", decoding: "async" }) : false, o && o.tag ? el("em", {}, o.tag) : false),
-    el("b", { title: name }, name),
+    el("span", { class: "im" }, okImg(img) ? el("img", { src: img, alt: "", loading: "lazy", decoding: "async" }) : false, o && o.tag ? el("em", {}, o.tag) : false, o && o.limited ? el("span", { class: "lim" }, window.RSBadges.limited(o.unique)) : false),
+    el("b", { title: name }, name, o && o.badges),
     o && o.price != null ? el("small", { class: "p" }, o.price) : false,
     sub ? el("small", {}, sub) : false);
   const skeleton = (n) => el("div", { class: "grid" }, Array.from({ length: n }, () => el("div", { class: "sk" })));
@@ -202,7 +203,7 @@
     }
 
     const price = (x) => (x.price === 0 ? t("Gratuit") : x.price == null ? t("Hors vente") : "R$ " + num(x.price));
-    const cardOf = (x) => card((x.bundle ? "/bundles/" : "/catalog/") + x.id + "/" + slug(x.n), x.i, x.n, x.creator ? x.creator + (x.verified ? " ✔" : "") : "", { price: price(x), tag: x.limited ? "LIMITED" : "", cls: "item-card-link" });
+    const cardOf = (x) => card((x.bundle ? "/bundles/" : "/catalog/") + x.id + "/" + slug(x.n), x.i, x.n, x.creator ? [x.creator, x.verified ? window.RSBadges.one("verified") : false] : "", { price: price(x), limited: x.limited, unique: x.u, cls: "item-card-link" });
     function chips() {
       if (!menu) return;
       const top = menu.cats.find((c) => c.tax === q.taxonomy || c.subs.some((s) => s.tax === q.taxonomy));
@@ -367,7 +368,7 @@
       el("a", { class: "b", href: "/search/communities?keyword=" }, t("Découvrir d'autres communautés"))), grid, foot);
     function paint() {
       const list = data.groups.filter((g) => !filter || g.n.toLowerCase().includes(filter));
-      grid.replaceChildren(...list.map((g) => card("/communities/" + g.id + "/" + slug(g.n), g.i, g.n + (g.v ? " ✔" : ""), num(g.m) + " " + t("membres"), { price: g.role })));
+      grid.replaceChildren(...list.map((g) => card("/communities/" + g.id + "/" + slug(g.n), g.i, g.n, num(g.m) + " " + t("membres"), { price: g.role, badges: [g.v ? window.RSBadges.one("verified") : false, g.own ? window.RSBadges.one("owner") : false] })));
       foot.replaceChildren(list.length ? "" : empty(data.groups.length ? t("Aucune communauté de ce nom.") : t("Aucune communauté.")));
       drawn = true;
     }

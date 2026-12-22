@@ -1095,6 +1095,8 @@ async function tick() {
     S.pres = S.pres || {};
     S.aliases = S.aliases || {};
     const had = new Set(S.events.map((e) => e.id));
+    let lpTarget = null;
+    try { lpTarget = legendPixelBridge.resolve(S); } catch {}
     const now = Date.now();
     const errors = [];
     // profils suivis « en entier » avant l'ajout du suivi du skin : on l'active pour eux
@@ -1152,7 +1154,14 @@ async function tick() {
     if (fresh.length) out.news = (mem.news || []).concat(fresh).slice(-200);
     try { Object.assign(out, await relayScan(S, had)); } catch (e) { /* le relais ne doit jamais gêner le suivi */ }
     snapChanged = false;
+    try {
+      const relay = legendPixelBridge;
+      const state = relay.prepare(S, had, lpTarget, mem[relay.KEY]);
+      if (state) out[relay.KEY] = state;
+    } catch { /* Le connecteur reste facultatif. */ }
     await set(out);
+    try { await legendPixelBridge.send(out[legendPixelBridge.KEY], set); }
+    catch { /* Réessayer lors du prochain relevé. */ }
     if (fresh.length) await paintBadge();
     relayFlush().catch(() => {});
   });
@@ -1539,18 +1548,28 @@ async function groupsOf(uid) {
 }
 // ---------- profil « rapide » : l'essentiel d'un joueur en quelques demandes parallèles ----------
 // l'essentiel d'abord, sans rien attendre d'autre : nom, compteurs, présence, tête (une seule vague de requêtes en parallèle)
+// badges d'un profil, en une seule demande : vérifié, administrateur Roblox, Roblox Plus, Premium
+const flagMem = new Map();
+async function profileFlags(uid) {
+  return cached(flagMem, uid, 600000, async () => {
+    const d = await api("https://apis.roblox.com/profile-platform-api/v1/profiles/get", { method: "POST", body: JSON.stringify({ profileId: String(uid), profileType: "User", components: [{ component: "UserProfileHeader" }], includeComponentOrdering: false }) });
+    const h = (d && d.components && d.components.UserProfileHeader) || null;
+    return h ? { verified: !!h.isVerified, admin: !!h.isRobloxAdmin, plus: !!h.isRobloxPlus, premium: !!h.isPremium } : {};
+  });
+}
 async function profileFast(uid) {
   const soft = (p) => p.catch(() => null);
   const count = (k) => soft(api(`https://friends.roblox.com/v1/users/${uid}/${k}/count`).then((d) => d.count));
-  const [user, friends, followers, following, pres, head] = await Promise.all([
+  const [user, friends, followers, following, pres, head, flags] = await Promise.all([
     api(`https://users.roblox.com/v1/users/${uid}`),
     count("friends"), count("followers"), count("followings"),
     soft(fetchPresence([uid])),
     soft(api(`https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${uid}&size=420x420&format=Webp&isCircular=false`)),
+    soft(profileFlags(uid)),
   ]);
   const p = pres && pres[uid];
   return {
-    user: { id: uid, name: user.name, display: user.displayName || user.name, verified: !!user.hasVerifiedBadge, banned: !!user.isBanned, created: user.created || null },
+    user: { id: uid, name: user.name, display: user.displayName || user.name, verified: !!user.hasVerifiedBadge, banned: !!user.isBanned, created: user.created || null, flags: flags || {} },
     friends, followers, following,
     pres: p ? { t: p.userPresenceType || 0, loc: p.userPresenceType === 2 ? p.lastLocation || "" : "", place: p.userPresenceType === 2 ? p.rootPlaceId || p.placeId || 0 : 0, seen: p.lastOnline ? Date.parse(p.lastOnline) || 0 : 0 } : null,
     head: head && head.data && head.data[0] && head.data[0].imageUrl || "",
@@ -1859,7 +1878,7 @@ async function pgCatalog(q) {
       id: x.id, bundle: x.itemType === "Bundle", n: x.name || "",
       price: x.priceStatus === "Free" ? 0 : typeof x.price === "number" ? x.price : typeof x.lowestPrice === "number" && x.lowestPrice > 0 ? x.lowestPrice : null,
       creator: x.creatorName || "", verified: !!x.creatorHasVerifiedBadge,
-      limited: (x.itemRestrictions || []).some((r) => /limited|collectible/i.test(r)),
+      limited: (x.itemRestrictions || []).some((r) => /limited|collectible/i.test(r)), u: (x.itemRestrictions || []).some((r) => /unique/i.test(r)),
       i: (x.itemType === "Bundle" ? b : a)[x.id] || "",
     })),
   };
@@ -1941,11 +1960,12 @@ async function pgItem(id, bundle) {
     me ? api(`https://catalog.roblox.com/v1/favorites/users/${me.id}/${bundle ? "bundles" : "assets"}/${id}/favorite`).catch(() => null) : null,
   ]);
   const limited = (d.itemRestrictions || []).some((r) => /limited|collectible/i.test(r));
+  const unique = (d.itemRestrictions || []).some((r) => /unique/i.test(r));
   const off = !!d.isOffSale || d.priceStatus === "Off Sale";
   return {
     n: d.name || "", desc: d.description || "", i: icons[id] || "",
     price: d.priceStatus === "Free" ? 0 : !off && typeof d.price === "number" ? d.price : null,
-    lowest: Number(d.lowestPrice) || 0, limited, units: typeof d.unitsAvailableForConsumption === "number" ? d.unitsAvailableForConsumption : null,
+    lowest: Number(d.lowestPrice) || 0, limited, unique, units: typeof d.unitsAvailableForConsumption === "number" ? d.unitsAvailableForConsumption : null,
     owned: !!d.owned, buyable: !!d.isPurchasable && !(d.owned && !limited),
     wearable: bundle || PG_WEAR.has(Number(d.assetType)),
     creator: d.creatorName || "", creatorId: Number(d.creatorTargetId) || 0, creatorGroup: d.creatorType === "Group", verified: !!d.creatorHasVerifiedBadge,
@@ -2972,6 +2992,7 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
           else if (msg.type === "page:catalog") v = await pgCatalog(msg);
           else if (msg.type === "page:inv" && Number.isSafeInteger(uid) && uid > 0) v = await pgInventory(uid, msg.cat, msg.cursor);
           else if (msg.type === "page:comms" && Number.isSafeInteger(uid) && uid > 0) v = await pgCommunities(uid);
+          else if (msg.type === "page:badges") { const who = Number.isSafeInteger(uid) && uid > 0 ? uid : ((await getMe()) || {}).id; if (who) v = { uid: who, flags: await profileFlags(who) }; }
           else if (msg.type === "page:item" && hasId) v = await pgItem(id, !!msg.bundle);
           else if (msg.type === "page:fav" && hasId) v = await pgFav(id, !!msg.bundle, !!msg.on);
           else if (msg.type === "page:group" && hasId) v = await pgGroup(id);
@@ -3078,9 +3099,9 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
         const wanted = (exact.data || [])[0];
         if (wanted) {
           const banned = await api(`https://users.roblox.com/v1/users/${wanted.id}`).then((d) => !!d.isBanned, () => false);
-          users.push({ id: wanted.id, name: wanted.name, displayName: wanted.displayName, exact: true, banned });
+          users.push({ id: wanted.id, name: wanted.name, displayName: wanted.displayName, exact: true, banned, verified: !!wanted.hasVerifiedBadge });
         }
-        for (const u of fuzzy.data || []) if (!users.find((x) => x.id === u.id)) users.push({ id: u.id, name: u.name, displayName: u.displayName });
+        for (const u of fuzzy.data || []) if (!users.find((x) => x.id === u.id)) users.push({ id: u.id, name: u.name, displayName: u.displayName, verified: !!u.hasVerifiedBadge });
         const top = users.slice(0, 4);
         searchCache.set(key, { t: Date.now(), users: top });
         if (searchCache.size > 200) searchCache.delete(searchCache.keys().next().value);
@@ -3267,4 +3288,127 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
     }
   })();
   return true;
+});
+
+// Intégration locale facultative pour le service worker de Roblox Tracker.
+// Les seules données transmises sont le texte de la notification, son auteur, sa date et son identifiant.
+const legendPixelBridge = (() => {
+  const TARGET = "1349191741";
+  const LABEL = "purrwish";
+  const KEY = "legendPixelLocalV2";
+  const host = "fr.legendpixel.tracker";
+  const clean = (x, max = 265) => {
+    const s = String(x ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\s]+/gu, " ").trim();
+    return s.length > max ? s.slice(0, max - 1).replace(/[\ud800-\udbff]$/, "") + "…" : s;
+  };
+  const names = {
+    friend_add:"Nouvel ami", friend_remove:"Ami retiré",
+    follow_add:"Nouvel abonnement", follow_remove:"Abonnement retiré",
+    follower_add:"Nouvel abonné", follower_remove:"Abonné en moins",
+    badge_new:"Badge obtenu", online:"En ligne", offline:"Hors ligne", studio:"Sur Roblox Studio",
+    game:"En jeu", left_game:"Jeu quitté", offline_game:"Déconnexion du jeu",
+    friend_join:"Ami arrivé en jeu", friend_leave:"Ami parti du jeu"
+  };
+  const counts = { friend_count:"Amis", follow_count:"Abonnements", follower_count:"Abonnés" };
+  function describe(e) {
+    const k = e.type, d = e.data || {};
+    const join = (...v) => v.filter(Boolean).join(" · ");
+    if (Object.hasOwn(counts, k)) return join(counts[k], (d.n > 0 ? "+" : "") + d.n);
+    if (k === "bio_change") return join("Bio modifiée", clean(d.new) || "Bio effacée");
+    if (k === "name_change") {
+      const account = d.oldName !== d.newName && d.newName ? "@" + d.oldName + " → @" + d.newName : "";
+      const display = d.old !== d.new && d.new ? clean(d.old, 65) + " → " + clean(d.new, 65) : "";
+      return join("Nom modifié", account, display);
+    }
+    if (k === "avatar_change") {
+      const parts = (a, sign) => a?.length ? sign + " " + clean(a[0].name, 70) + (a.length > 1 ? " (+" + (a.length - 1) + ")" : "") : "";
+      return join("Avatar modifié", parts(d.added, "+"), parts(d.removed, "−"), d.body && "Apparence modifiée");
+    }
+    if (!Object.hasOwn(names,k)) return join("Changement Roblox",clean(k,70));
+    return join(names[k], clean(d.name, 145), clean(d.game, 80),
+      (k === "left_game" || k === "offline_game") && Number.isFinite(d.dur) ? d.dur + " min" : "");
+  }
+  function resolve(S) {
+    return Object.hasOwn(S.tracked || {}, TARGET) ? TARGET : null;
+  }
+  function isActive(tracked) {
+    const t = tracked?.[TARGET];
+    return !!t && (!t.features || Object.values(t.features).some(Boolean));
+  }
+  const testKey = "legendPixelLinkIdV3";
+  const title = text => chrome.action.setTitle({title:"Roblox Tracker · " + text}).catch(() => {});
+  // L'objet enveloppe garde le même format pour un test ou plusieurs événements.
+  function deliver(events) {
+    return new Promise((resolve,reject) => {
+      const port=chrome.runtime.connectNative(host);
+      let done=false;
+      const close=(err,reply)=>{
+        if(done) return;
+        done=true;
+        clearTimeout(timeout);
+        try { port.disconnect(); } catch {}
+        if(err) reject(new Error(err)); else resolve(reply);
+      };
+      const timeout=setTimeout(()=>close("Délai dépassé"),10000);
+      port.onMessage.addListener(reply=>close(null,reply));
+      port.onDisconnect.addListener(()=>close(chrome.runtime.lastError?.message || "Connexion interrompue"));
+      try { port.postMessage({events}); } catch(e) { close(e.message); }
+    });
+  }
+  let testing;
+  async function check() {
+    // Indépendant de la boucle réseau et des changements du profil.
+    const state = await chrome.storage.local.get(["tracked",testKey]);
+    const active = isActive(state.tracked);
+    const kind = active ? "active" : "missing";
+    const hint = active ? "LegendPixel connecté · Suivi actif" : "LegendPixel connecté · Profil non suivi";
+    if (state[testKey] === kind) { await title(hint); return; }
+    const now = Date.now();
+    const res = await deliver([{
+      Id:"start-id-"+kind+"-"+now, At:now, Name:"@"+LABEL,
+      Text: active ? "Connexion OK · Suivi actif" : "Connexion OK · Active le suivi du profil dans Tracker"
+    }]);
+    if (res?.ok !== true) throw new Error("refus");
+    await chrome.storage.local.set({[testKey]: kind});
+    await title(hint);
+  }
+  function probe() {
+    if (!testing) testing = check().catch(e => title("LegendPixel · " + clean(e.message,125))).finally(() => { testing = null; });
+    return testing;
+  }
+  // Appelé dans le verrou de tick(). La file est enregistrée en même temps que les événements.
+  function prepare(S, had, before, state) {
+    const uid = TARGET;
+    if (!isActive(S.tracked)) return state?.pending?.length ? {uid, pending:[]} : null;
+    const name = "@" + LABEL;
+    const pending = state?.uid === uid ? (state.pending || []).slice() : [];
+    const seen = new Set(pending.map(n=>n.Id));
+    for (const e of S.events) {
+      if (String(e.uid)!==uid || had.has(e.id) || seen.has(e.id) || !/^[0-9]{13}-[a-z0-9]{0,20}$/.test(e.id)) continue;
+      seen.add(e.id);
+      pending.push({ Id:e.id, At:Math.trunc(e.t), Name:name, Text:clean(describe(e),300) });
+    }
+    return {uid, pending:pending.slice(-200)};
+  }
+  async function send(state, save) {
+    if (!state?.pending?.length) return;
+    let pending = state.pending;
+    while (pending.length) {
+      const batch = pending.slice(0, 24);
+      const ack = await deliver(batch);
+      if (ack?.ok !== true) break;
+      pending = pending.slice(batch.length);
+      await save({[KEY]:{...state, pending}});
+    }
+  }
+  return {resolve, prepare, send, probe, KEY};
+})();
+
+// Au rechargement, même si le serveur est indisponible ou que le profil n'a rien modifié.
+legendPixelBridge.probe();
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes.tracked) legendPixelBridge.probe();
+});
+chrome.alarms.onAlarm.addListener(a => {
+  if (a.name === "tick") legendPixelBridge.probe();
 });

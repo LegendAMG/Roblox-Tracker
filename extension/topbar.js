@@ -93,7 +93,7 @@
   const kw = () => encodeURIComponent(term);
   function rows() {
     const out = [];
-    if (found.users.length) out.push({ hd: t("Joueurs") }, ...found.users.map((u) => ({ href: "/users/" + u.id + "/profile", img: u.thumb, name: u.displayName || u.name, sub: "@" + u.name + (u.banned ? " · " + t("Compte banni") : "") })));
+    if (found.users.length) out.push({ hd: t("Joueurs") }, ...found.users.map((u) => ({ href: "/users/" + u.id + "/profile", img: u.thumb, verified: u.verified, name: u.displayName || u.name, sub: "@" + u.name + (u.banned ? " · " + t("Compte banni") : "") })));
     if (found.games.length) out.push({ hd: t("Jeux") }, ...found.games.map((g) => ({ href: "/games/" + g.p + "/-", img: g.i, name: g.n, sub: g.pc > 0 ? g.pc.toLocaleString() + " " + t("joueurs") : "", cls: "g" })));
     out.push({ hd: t("Chercher partout") },
       { more: true, href: "/discover/?Keyword=" + kw(), name: t("Dans les jeux") },
@@ -111,7 +111,7 @@
       if (r.hd) return el("div", { class: "hd" }, r.hd);
       const i = ++k;
       if (r.more) return el("a", { class: "more" + (i === sel ? " sel" : ""), href: r.href }, r.name + " : « " + term + " »");
-      return el("a", { class: (r.cls || "") + (i === sel ? " sel" : ""), href: r.href }, okImg(r.img) ? el("img", { src: r.img, alt: "" }) : el("i"), el("span", { class: "tx" }, el("b", {}, r.name), r.sub ? el("small", {}, r.sub) : ""));
+      return el("a", { class: (r.cls || "") + (i === sel ? " sel" : ""), href: r.href }, okImg(r.img) ? el("img", { src: r.img, alt: "" }) : el("i"), el("span", { class: "tx" }, el("b", {}, r.name, r.verified ? window.RSBadges.one("verified") : false), r.sub ? el("small", {}, r.sub) : ""));
     }));
   }
   function ask() {
@@ -169,9 +169,11 @@
     host.dataset.at = Math.round(performance.now());
   }
 
+  // tes badges : demandés par le menu de gauche (sidenav.js) et gardés dans la page
+  const myFlags = () => { try { return (JSON.parse(localStorage.getItem("rsSide") || "{}") || {}).flags || {}; } catch (e) { return {}; } };
   function content(key, data) {
     const e = ui[key];
-    const sig = JSON.stringify([data, location.pathname]);
+    const sig = JSON.stringify([data, key === "account" ? myFlags() : 0, location.pathname]);
     if (e.dataset.sig === sig) return;
     e.dataset.sig = sig;
     if (key === "logo") {
@@ -179,7 +181,7 @@
       if (C.logo && C.logo.bg && C.logo.bg !== "none") { i.style.backgroundImage = C.logo.bg; i.style.backgroundSize = C.logo.size || "contain"; i.style.backgroundPosition = C.logo.pos || "left center"; }
       e.setAttribute("aria-label", "Roblox");
       e.replaceChildren(C.logo && C.logo.bg && C.logo.bg !== "none" ? i : el("b", {}, "ROBLOX"));
-    } else if (key === "account") e.replaceChildren(okImg(data.head) ? el("img", { class: "av", src: data.head, alt: "" }) : el("i", { class: "av" }), el("span", {}, data.text || ""));
+    } else if (key === "account") e.replaceChildren(okImg(data.head) ? el("img", { class: "av", src: data.head, alt: "" }) : el("i", { class: "av" }), el("span", {}, data.text || "", window.RSBadges.list(myFlags())));
     else if (key === "bell") e.replaceChildren(svg(ICO.bell), data.text ? el("span", { class: "n" }, data.text) : "");
     else if (key === "rbx") e.replaceChildren(svg(ICO.rbx), el("span", {}, data.text || ""));
     else if (key === "gear") e.replaceChildren(svg(ICO.gear));

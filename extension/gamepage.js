@@ -256,7 +256,7 @@
     const c = G.creator || {};
     const href = c.id ? (c.type === "Group" ? "/communities/" + c.id : "/users/" + c.id + "/profile") : "";
     ui.title.textContent = G.name || "";
-    ui.by.replaceChildren(...(c.name ? [t("Par "), el("a", { href }, c.name), c.verified ? el("i", {}, "✓") : ""] : [""]));
+    ui.by.replaceChildren(...(c.name ? [t("Par "), el("a", { href }, c.name), c.verified ? window.RSBadges.one("verified") : ""] : [""]));
 
     const blocked = !!BAN || (ME && !ME.playable);
     const why = !blocked ? "" : BAN ? t("Tu es banni de ce jeu") : ME.playStatus === "PurchaseRequired" ? t("Jeu payant : voir sur la page Roblox") : t("Indisponible pour ton compte : voir sur la page Roblox");

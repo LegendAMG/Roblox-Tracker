@@ -86,6 +86,19 @@
     host.style.left = left + "px";
     host.style.top = Math.max(8, Math.min(top, innerHeight - h - 8)) + "px";
   }
+  // badges du joueur survolé (vérifié, admin Roblox, Roblox Plus) : demandés une fois, puis gardés
+  const flagCache = new Map();
+  function badged(node, id) {
+    if (!(id > 0)) return node;
+    let p = flagCache.get(id);
+    if (!p) {
+      p = new Promise((res) => { try { chrome.runtime.sendMessage({ type: "page:badges", uid: id }, (r) => res(!chrome.runtime.lastError && r && r.ok ? r.flags : null)); } catch (e) { res(null); } });
+      flagCache.set(id, p);
+      if (flagCache.size > 200) flagCache.delete(flagCache.keys().next().value);
+    }
+    p.then((flags) => { if (flags) node.append(...window.RSBadges.list(flags)); else flagCache.delete(id); });
+    return node;
+  }
   function draw(box, f, d, srv, how) {
     const type = d ? d.type : f.type || 0;
     const ring = RING[type] || "";
@@ -107,7 +120,7 @@
     }
     parts.push(el("div", { class: "who", style: ring ? "--ring:" + ring : false },
       thumb ? el("img", { src: thumb, alt: "" }) : el("i"),
-      el("div", {}, el("b", {}, display), name ? el("small", {}, "@" + name) : "", el("small", { class: "st" }, state))));
+      el("div", {}, badged(el("b", {}, display), Number(f.id)), name ? el("small", {}, "@" + name) : "", el("small", { class: "st" }, state))));
     if (d && d.type === 2) {
       if (!g) parts.push(el("div", { class: "srv" }, el("span", {}, t("Jeu masqué"))));
       else if (!d.gameId || !d.placeId) parts.push(el("div", { class: "srv" }, el("span", {}, t("Serveur inconnu"))));

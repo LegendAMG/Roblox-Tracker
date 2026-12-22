@@ -153,7 +153,7 @@
     const status = ig ? (f.loc || t("En jeu")) : on ? t("En ligne") : t("Hors ligne");
     const a = el("a", { class: "fr" + (on || ig ? " on" : "") + (ig ? " ig" : ""), href: "/users/" + f.id + "/profile" },
       el("div", { class: "ph" }, okImg(f.h) ? el("img", { src: f.h, alt: "", loading: "eager", decoding: "async" }) : el("i"), el("span", { class: "dot" })),
-      el("b", {}, f.d || f.n), el("small", {}, status));
+      el("b", {}, f.d || f.n, f.v ? window.RSBadges.one("verified") : false), el("small", {}, status));
     // carte au survol (jeu, serveur, compteurs) : celle de friendcard.js, comme sur l'accueil de Roblox
     a.addEventListener("mouseenter", () => { if (window.RS && RS.friendCard) RS.friendCard.over({ id: f.id, name: f.n, display: f.d || f.n, thumb: f.h, type: f.p, seen: f.seen }, a, { below: true, chat: true }); });
     a.addEventListener("mouseleave", () => { if (window.RS && RS.friendCard) RS.friendCard.leave(); });
@@ -230,7 +230,7 @@
     if (!r.ok) return;
     const all = order(r.items || []), top = all.slice(0, 60);
     D.total = all.length;
-    D.friends = top.map((f) => ({ id: f.id, n: f.n, d: f.d, p: f.p || 0, loc: f.loc || "", seen: f.seen || 0, h: ((D.friends || []).find((x) => x.id === f.id) || {}).h || "" }));
+    D.friends = top.map((f) => ({ id: f.id, n: f.n, d: f.d, v: !!f.v, p: f.p || 0, loc: f.loc || "", seen: f.seen || 0, h: ((D.friends || []).find((x) => x.id === f.id) || {}).h || "" }));
     drawFriends();
     const e = await send({ type: "requests:enrich", ids: top.map((f) => f.id), nocreated: true });
     if (e.ok && e.heads) {

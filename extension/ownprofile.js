@@ -232,7 +232,7 @@
       el("div", { class: "hb" },
         el("div", { class: "av" }, okImg(P.head) ? el("img", { src: P.head, alt: "" }) : el("i"), el("span", { class: "dot " + st.cls })),
         el("div", { class: "id" },
-          el("h1", {}, u.display, u.verified ? svg(ICO.vf) : false),
+          el("h1", {}, u.display, window.RSBadges.list(Object.assign({}, u.flags, { verified: u.verified || !!(u.flags && u.flags.verified) }), "0.75em")),
           u.name ? el("div", { class: "un" }, "@" + u.name) : false,
           st.text ? el("div", { class: "stt " + st.cls }, st.text) : false,
           u.banned ? el("span", { class: "ban2" }, t("Compte banni")) : false),

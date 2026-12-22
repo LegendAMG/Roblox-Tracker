@@ -104,7 +104,7 @@ def main():
     for name, path in files(SOURCE).items():
         shutil.copyfile(path, DEST / name)
     git("add", "-A")
-    git("commit", "-m", f"{version} : {message}\n\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>")
+    git("commit", "-m", f"{version} : {message}\n\nCo-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>")
     git("push", "-u", "origin", "main")
     print("Publié :", version)
     online()

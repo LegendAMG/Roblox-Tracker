@@ -95,9 +95,9 @@
           x.wearable ? el("button", { class: "b", type: "button", onclick: toggleMe }, showMe ? t("Voir l'objet") : t("Voir sur moi")) : false),
         el("div", {},
           el("h1", {}, x.n),
-          el("div", { class: "by" }, t("par") + " ", creator, x.verified ? " ✔" : ""),
+          el("div", { class: "by" }, t("par") + " ", creator, x.verified ? window.RSBadges.one("verified") : ""),
           el("div", { class: "price" }, price),
-          el("div", { class: "tags" }, x.limited ? el("span", { class: "tag" }, "LIMITED") : false, x.units != null && x.limited ? el("span", { class: "tag" }, num(x.units) + " " + t("restants")) : false, x.owned ? el("span", { class: "tag" }, t("Tu le possèdes")) : false),
+          el("div", { class: "tags" }, x.limited ? window.RSBadges.limited(x.unique) : false, x.units != null && x.limited ? el("span", { class: "tag" }, num(x.units) + " " + t("restants")) : false, x.owned ? el("span", { class: "tag" }, t("Tu le possèdes")) : false),
           el("div", { class: "acts" },
             x.owned && x.wearable ? el("button", { class: "b buy", type: "button", onclick: (e) => wear(e.currentTarget) }, t("Porter")) : false,
             x.buyable ? el("a", { class: "b" + (x.owned ? "" : " buy"), href: orig }, t("Acheter sur Roblox")) : false,
@@ -135,7 +135,7 @@
     let mine = [];
     const row = (g) => el("a", { href: "/communities/" + g.id + "/" + slug(g.n), class: g.id === id ? "on" : false, title: g.n },
       okImg(g.i) ? el("img", { src: g.i, alt: "", loading: "lazy" }) : el("i"),
-      el("span", {}, el("b", {}, g.n + (g.v ? " ✔" : "")), el("small", {}, short(g.m || 0) + " " + t("membres") + (g.own ? " · " + t("Propriétaire") : ""))));
+      el("span", {}, el("b", {}, g.n, g.v ? window.RSBadges.one("verified") : false, g.own ? window.RSBadges.one("owner") : false), el("small", {}, short(g.m || 0) + " " + t("membres") + (g.own ? " · " + t("Propriétaire") : ""))));
     function list() {
       const word = find.value.trim().toLowerCase();
       const all = mine.filter((g) => !word || g.n.toLowerCase().includes(word));
@@ -203,7 +203,7 @@
         if (tab !== "store") return;
         if (!r.ok) { foot.replaceChildren(empty(t("La boutique n'a pas pu être chargée.") + why(r), () => { foot.replaceChildren(); next(); })); return; }
         cursor = r.next;
-        grid.append(...r.items.map((x) => card((x.bundle ? "/bundles/" : "/catalog/") + x.id + "/" + slug(x.n), x.i, x.n, "", { price: price(x), tag: x.limited ? "LIMITED" : "" })));
+        grid.append(...r.items.map((x) => card((x.bundle ? "/bundles/" : "/catalog/") + x.id + "/" + slug(x.n), x.i, x.n, "", { price: price(x), limited: x.limited, unique: x.u })));
         foot.replaceChildren(!grid.childElementCount ? empty(t("Aucun objet en vente dans cette communauté.")) : cursor ? el("button", { class: "b", type: "button", onclick: next }, t("Voir plus")) : "");
       }
       next();
@@ -226,7 +226,7 @@
         busy = false;
         if (!r.ok) { foot.replaceChildren(empty(t("Les membres n'ont pas pu être chargés.") + why(r), () => next(true))); return; }
         cursor = r.next;
-        grid.append(...r.items.map((m) => card("/users/" + m.id + "/profile", m.i, m.n + (m.verified ? " ✔" : ""), "@" + m.user)));
+        grid.append(...r.items.map((m) => card("/users/" + m.id + "/profile", m.i, m.n, "@" + m.user, { badges: [m.verified ? window.RSBadges.one("verified") : false, m.id === data.ownerId ? window.RSBadges.one("owner") : false] })));
         foot.replaceChildren(!grid.childElementCount ? empty(t("Aucun membre à afficher.")) : cursor ? el("button", { class: "b", type: "button", onclick: () => next(false) }, t("Voir plus")) : "");
       }
       pick.addEventListener("change", () => next(true));
@@ -241,7 +241,7 @@
       const bioEl = el("div", { class: "txt bio" + (long && !more ? " cut" : "") }, bio || t("Pas encore de description."));
       box.replaceChildren(
         el("div", { class: "gh" }, okImg(x.i) ? el("img", { src: x.i, alt: "" }) : false,
-          el("div", {}, el("h1", {}, x.n + (x.verified ? " ✔" : "")),
+          el("div", {}, el("h1", {}, x.n, x.verified ? window.RSBadges.one("verified", "0.75em") : false, x.rank === 255 ? window.RSBadges.one("owner", "0.75em") : false),
             el("div", { class: "by" }, x.ownerId ? [t("Par") + " ", el("a", { href: "/users/" + x.ownerId + "/profile" }, x.owner)] : ""),
             el("div", { class: "tags" }, el("span", { class: "tag" }, num(x.members) + " " + t("membres")), el("span", { class: "tag" }, x.open ? t("Ouverte à tous") : t("Sur demande")), x.role ? el("span", { class: "tag" }, x.role) : false)),
           x.role ? false : el("a", { class: "b buy", href: orig }, t("Rejoindre sur Roblox"))),
@@ -285,8 +285,8 @@
       if (!r.ok) { last = null; foot.replaceChildren(empty((r.status === 429 ? t("Roblox demande de patienter un peu.") : t("La recherche a échoué.") + why(r)), run)); return; }
       foot.replaceChildren(r.items.length ? "" : empty(t("Aucun résultat.")));
       grid.replaceChildren(...r.items.map((x) => (users
-        ? card("/users/" + x.id + "/profile", x.i, x.n + (x.verified ? " ✔" : ""), "@" + x.user)
-        : card("/communities/" + x.id + "/" + slug(x.n), x.i, x.n + (x.verified ? " ✔" : ""), num(x.members) + " " + t("membres")))));
+        ? card("/users/" + x.id + "/profile", x.i, x.n, "@" + x.user, { badges: x.verified ? window.RSBadges.one("verified") : false })
+        : card("/communities/" + x.id + "/" + slug(x.n), x.i, x.n, num(x.members) + " " + t("membres"), { badges: x.verified ? window.RSBadges.one("verified") : false }))));
     }
     input.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(run, 600); });
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") { clearTimeout(typing); run(); } });

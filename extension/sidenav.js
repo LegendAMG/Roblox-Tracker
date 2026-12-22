@@ -115,12 +115,12 @@
   function draw() {
     if (!box) return;
     const meId = myId(), u = C.user && C.user.id === meId ? C.user : null;
-    const sig = JSON.stringify([C.items, u, location.pathname]);
+    const sig = JSON.stringify([C.items, u, C.flags, location.pathname]);
     if (sig === drawn) return;
     drawn = sig;
     const me = u ? el("div", { class: "me" },
       el("a", { href: "/users/" + u.id + "/profile" }, okImg(u.head) ? el("img", { src: u.head, alt: "", decoding: "async" }) : el("i"),
-        el("div", { class: "who" }, el("span", {}, u.display || u.name), u.name ? el("small", {}, "@" + u.name) : "")),
+        el("div", { class: "who" }, el("span", {}, u.display || u.name, window.RSBadges.list(C.flags)), u.name ? el("small", {}, "@" + u.name) : "")),
       u.sw ? el("button", { type: "button", title: t("Changer de compte"), "aria-label": t("Changer de compte"), onclick: () => { const b = orig && orig.querySelector("button"); if (b) b.click(); } }, svg("chev")) : "") : "";
     const top = box.scrollTop;
     box.replaceChildren(me, ...(C.items || []).map((it) => item(u ? it : Object.assign({}, it, { b: "" }), meId)));
@@ -173,7 +173,20 @@
     if (badge && l.endsWith(badge)) l = l.slice(0, -badge.length).trim();
     return { l: l.slice(0, 40), b: badge };
   }
+  // tes badges (Roblox Plus, vérifié…) : demandés au plus une fois par heure, gardés dans la page
+  let asked = false;
+  function flags() {
+    if (asked || !myId() || (C.flagsAt && Date.now() - C.flagsAt < 3600000)) return;
+    asked = true;
+    try {
+      chrome.runtime.sendMessage({ type: "page:badges" }, (r) => {
+        if (chrome.runtime.lastError || !r || !r.ok) return;
+        C.flags = r.flags; C.flagsAt = Date.now(); save(); draw();
+      });
+    } catch (e) { /* tant pis */ }
+  }
   function sync() {
+    flags();
     if (!orig || !orig.isConnected) {
       orig = document.querySelector(".left-nav");
       if (origWatch) { origWatch.disconnect(); origWatch = null; }
