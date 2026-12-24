@@ -3181,12 +3181,13 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
         // ajouter / retirer un ami, suivre / ne plus suivre : seulement sur un clic dans la page du profil
         const me = await getMe();
         if (!me) return send({ ok: false, error: L("non connecté", "not signed in") });
-        const uid = Number(msg.uid), path = { friend: "request-friend-request", unfriend: "unfriend", follow: "follow", unfollow: "unfollow" }[msg.act];
+        const uid = Number(msg.uid), path = { friend: "request-friendship", unfriend: "unfriend", follow: "follow", unfollow: "unfollow" }[msg.act];
         // bloquer / débloquer et surnom : mêmes adresses que la page de profil de Roblox
         const other = { block: "block-user", unblock: "unblock-user" }[msg.act];
         if (!(Number.isSafeInteger(uid) && uid > 0) || uid === me.id || !(path || other || msg.act === "alias")) return send({ ok: false, error: "bad request" });
         try {
-          if (path) await api(`https://friends.roblox.com/v1/users/${uid}/${path}`, { method: "POST" });
+          // une demande d'ami dit aussi d'où elle vient, comme depuis la page de profil de Roblox
+          if (path) await api(`https://friends.roblox.com/v1/users/${uid}/${path}`, msg.act === "friend" ? { method: "POST", body: JSON.stringify({ friendshipOriginSourceType: "UserProfile" }) } : { method: "POST" });
           else if (other) await api(`https://apis.roblox.com/user-blocking-api/v1/users/${uid}/${other}`, { method: "POST" });
           else await api("https://contacts.roblox.com/v1/user/tag", { method: "POST", body: JSON.stringify({ targetUserId: uid, userTag: String(msg.value || "").trim().slice(0, 20) }) });
         }
