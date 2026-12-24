@@ -1787,11 +1787,16 @@ async function avOutfitWear(id) {
   if (failed.length) throw new Error(L("Tenue portée en partie. Refusé : ", "Outfit partly worn. Refused: ") + failed.join(", "));
 }
 async function avOutfitSave(name) {
-  const m = await avRead(), me = await getMe();
+  await loadMem();
   const clean = String(name || "").trim().slice(0, 25);
+  // Roblox refuse une tenue sans nom, et on n'en invente pas. Seule exception : si tu dates tes
+  // nouvelles tenues, un nom vide reçoit la date puis son numéro au passage suivant.
+  if (!clean && !(mem.opts || {}).outfitDate) throw new Error(L("Donne un nom à la tenue.", "Give the outfit a name."));
+  const d = new Date(), pad = (x) => String(x).padStart(2, "0"), stamp = pad(d.getDate()) + "-" + pad(d.getMonth() + 1) + "-" + d.getFullYear();
+  const m = await avRead(), me = await getMe();
   const ids = async () => (await avOutfits("")).items.map((x) => String(x.id));
   const before = clean ? new Set(await ids()) : null;
-  await avPost("/v4/outfits/create", { outfitDefinition: { updateOutfitModel: { name: clean || "Outfit", bodyColors: m.bodyColors, scale: m.scales, playerAvatarType: m.playerAvatarType, assets: m.assets.map(avSlim) } } });
+  await avPost("/v4/outfits/create", { outfitDefinition: { updateOutfitModel: { name: clean || stamp, bodyColors: m.bodyColors, scale: m.scales, playerAvatarType: m.playerAvatarType, assets: m.assets.map(avSlim) } } });
   // un nom que tu as choisi ne doit pas être remplacé par le renommage automatique des nouvelles tenues
   const rec = before && mem.outfitSeen && mem.outfitSeen[me.id];
   if (rec) {

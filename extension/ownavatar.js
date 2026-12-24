@@ -25,6 +25,7 @@
     /* mêmes boutons, mêmes cartes et mêmes panneaux que notre page d'accueil */
     .b{min-height:38px;padding:0 16px;border-radius:10px;font-weight:800;font-size:12.5px;justify-content:center;background:var(--rs-bg,#232527);border:1px solid var(--rs-bd,#3a3d40)}
     .b:hover{background:var(--rs-hv2,#393b3d)}
+    .b:disabled,.b:disabled:hover{opacity:.45;cursor:default;background:var(--rs-bg,#232527)}
     .b.on{background:var(--rs-fg,#f2f4f5);color:var(--rs-bg,#16181a);border-color:transparent}
     input.q{min-height:38px;border-radius:10px;font-weight:700;font-size:12.5px;background:var(--rs-bg,#232527);border:1px solid var(--rs-bd,#3a3d40)}
     .bar{margin:0 0 14px;padding:14px 16px;border-radius:16px;background:color-mix(in srgb,var(--rs-bg,#16181a) 90%,transparent);border:1px solid var(--rs-bd,#3a3d40)}
@@ -217,10 +218,19 @@
 
     // ---------- tenues (« Créations ») ----------
     function openOutfits() {
-      const name = el("input", { class: "q", type: "text", maxlength: 25, placeholder: t("Nom de la tenue (facultatif)") });
-      const save = el("button", { class: "b", type: "button", onclick: async () => {
-        if (await change({ type: "av:outfit:save", name: name.value })) { name.value = ""; loadOutfits(); }
+      // comme chez Roblox : pas de nom, pas d'enregistrement (sauf si tu dates tes nouvelles tenues)
+      let dated = false;
+      const name = el("input", { class: "q", type: "text", maxlength: 25, placeholder: t("Nom de la tenue") });
+      const save = el("button", { class: "b", type: "button", disabled: true, onclick: async () => {
+        if (await change({ type: "av:outfit:save", name: name.value })) { name.value = ""; ready(); loadOutfits(); }
       } }, t("Enregistrer mon look"));
+      const ready = () => { save.disabled = !dated && !name.value.trim(); };
+      name.addEventListener("input", ready);
+      chrome.storage.local.get("opts").then((s) => {
+        dated = !!(s && s.opts && s.opts.outfitDate);
+        if (dated) name.placeholder = t("Nom de la tenue (vide : la date)");
+        ready();
+      }, () => {});
       name.addEventListener("keydown", (e) => { if (e.key === "Enter") save.click(); });
       const list = el("div", { class: "grid" }), more = el("div", { class: "foot" });
       panel.replaceChildren(el("div", { class: "tools" }, name, save), list, more);
