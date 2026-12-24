@@ -67,7 +67,10 @@
 
   window.RSOwnAvatar = (ctx) => {
     const { host, body, send, el, okImg, empty, why, recall, remember, whenNear, done, orig } = ctx;
-    let state = null, ti = 0, cat = NAV[0][1][0][1], busy = false, token = 0;
+    let state = null, ti = 0, cat = NAV[0][1][0][1], pending = 0, failed = false, token = 0;
+    // souris posée un instant sur un objet : son aperçu se prépare
+    let hoverT = 0;
+    const warm = (make) => ({ onpointerenter: (e) => { const b = e.currentTarget; clearTimeout(hoverT); hoverT = setTimeout(() => { const A = window.RSAV; if (A && A.prepare && !pending) A.prepare(make(b)); }, 180); }, onpointerleave: () => clearTimeout(hoverT) });
     let items = [], cursor = "", loading = false, filter = "", outfits = null, outNext = "";
 
 
@@ -116,25 +119,32 @@
       paintState();
       if (cat === "skin" || cat === "scale") view();
     }
-    // un changement à la fois ; la réponse contient ce que tu portes maintenant
-    async function change(m, node) {
-      if (busy) return false;
-      busy = true;
-      if (node) node.classList.add("wait");
-      say(t("Changement en cours…"));
+    // les clics s'enchaînent sans attendre (le service les envoie un par un) : la page montre le résultat tout de suite,
+    // puis la réponse de Roblox confirme ce que tu portes
+    async function change(m, node, item) {
+      const A = window.RSAV, look = /^av:(wear|remove|type|scales|outfit:wear)$/.test(m.type);
+      const touches = !/^av:(outfit:(save|delete|rename|update)|emote:|redraw)/.test(m.type);
+      pending++;
+      if (A && A.intent && look) A.intent(m);
+      if (state && m.type === "av:remove") { state = Object.assign({}, state, { worn: state.worn.filter((w) => w.id !== Number(m.id)) }); paintState(); }
+      else if (state && m.type === "av:wear" && item && !m.bundle) { state = Object.assign({}, state, { worn: state.worn.filter((w) => w.id !== item.id).concat({ id: item.id, n: item.n, i: item.i, t: 0 }) }); paintState(); }
+      else if (node) node.classList.add("wait");
+      say("");
       const r = await send(m);
-      busy = false;
+      pending--;
       if (node) node.classList.remove("wait");
-      if (r.state) setState(r.state);
-      if (r.ok) { say(""); return true; }
-      say((r.error && r.error !== "extension" ? r.error : t("Roblox a refusé ce changement.")), true);
-      refresh();
-      return false;
+      if (!r.ok) { failed = true; say((r.error && r.error !== "extension" ? r.error : t("Roblox a refusé ce changement.")), true); }
+      if (!pending) {
+        if (r.state) setState(r.state); else if (!r.ok || failed) refresh();
+        failed = false;
+        if (A && A.settle && touches) A.settle();
+      }
+      return r.ok;
     }
     async function refresh(first) {
       const r = await send({ type: "av:state" });
       done();
-      if (r.ok) setState(r);
+      if (r.ok && !pending) setState(r);
       else if (first && !state) say(t("Ton avatar n'a pas pu être chargé.") + why(r), true);
     }
 
@@ -156,10 +166,11 @@
     const match = (x) => !filter || x.n.toLowerCase().includes(filter);
     function itemCard(x) {
       const bundle = x.kind === "bundle";
-      return el("button", { class: "c", type: "button", title: x.n, "data-id": x.id, "data-kind": x.kind, onclick: (e) => {
+      const wish = (b) => (b.classList.contains("on") ? { type: "av:remove", id: x.id } : { type: "av:wear", id: x.id, bundle });
+      return el("button", Object.assign({ class: "c", type: "button", title: x.n, "data-id": x.id, "data-kind": x.kind, onclick: (e) => {
         const b = e.currentTarget;
-        change(b.classList.contains("on") ? { type: "av:remove", id: x.id } : { type: "av:wear", id: x.id, bundle }, b);
-      } }, el("span", { class: "im" }, okImg(x.i) ? el("img", { src: x.i, alt: "", loading: "lazy", decoding: "async" }) : false), el("b", {}, x.n));
+        change(wish(b), b, x);
+      } }, warm(wish)), el("span", { class: "im" }, okImg(x.i) ? el("img", { src: x.i, alt: "", loading: "lazy", decoding: "async" }) : false), el("b", {}, x.n));
     }
     function paintItems() {
       grid.replaceChildren(...items.filter(match).map(itemCard));
@@ -248,7 +259,7 @@
         };
         const dots = el("button", { class: "x dots", type: "button", title: t("Plus d'actions"), "aria-label": t("Plus d'actions") + " " + o.n, "aria-haspopup": "true", onclick: open }, window.RSIcons.make("regular-three-dots-horizontal", "14px", document.createTextNode("⋯")));
         const box = el("div", { class: "cell", onfocusout: (e) => { if (e.relatedTarget && !box.contains(e.relatedTarget)) pop.hidden = true; }, onkeydown: (e) => { if (e.key === "Escape") pop.hidden = true; } },
-          el("button", { class: "c", type: "button", title: o.n, onclick: (e) => change({ type: "av:outfit:wear", id: o.id }, e.currentTarget) },
+          el("button", Object.assign({ class: "c", type: "button", title: o.n, onclick: (e) => change({ type: "av:outfit:wear", id: o.id }, e.currentTarget) }, warm(() => ({ type: "av:outfit:wear", id: o.id }))),
             el("span", { class: "im" }, okImg(o.i) ? el("img", { src: o.i, alt: "", loading: "lazy", decoding: "async" }) : false), el("b", {}, o.n)),
           dots, pop);
         return box;
@@ -356,6 +367,6 @@
     view();
     refresh(true);
     // changement fait ailleurs (jeu, téléphone, autre onglet) : relu quand tu reviens sur l'onglet
-    document.addEventListener("visibilitychange", () => { if (!document.hidden && !busy) refresh(); });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden && !pending) refresh(); });
   };
 })();

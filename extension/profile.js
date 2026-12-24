@@ -225,8 +225,11 @@
       let modelP = spec ? null : A.model3d(query, "");
       if (modelP) modelP.catch(() => {});
       let shown = null, onScreen = null;
-      const put = (m) => { if (mine !== S.loadToken || m === onScreen) return; onScreen = m; V.setModel(m); V.resize(); chip.style.display = "none"; };
+      const put = (m) => { if (mine !== S.loadToken || m === onScreen) return; onScreen = m; if (!S.flat) root.querySelector(".flat").style.display = "none"; V.setModel(m); V.resize(); chip.style.display = "none"; };
       if (specP) specP.then((m) => { if (m && !shown) put(m); });
+      // première visite : l'image en pied du joueur, tout de suite, le temps que le modèle 3D arrive
+      const flat = root.querySelector(".flat");
+      if (!spec && !outfit && !S.flat) { flat.removeAttribute("src"); flat.style.display = ""; load2d(); }
       const look = await lookP, key = look ? A.memKey(look) : "";
       if (spec && look && spec.key === key) { const m = await specP; if (m) shown = m; }
       if (!shown && key) shown = await A.memLoad(A.memGet(key)); // déjà vu avec cette tenue
@@ -236,7 +239,12 @@
         modelP = modelP || A.model3d(query, "");
         const m = await modelP;
         shown = m;
-        if (A.isPosed(m.obj) || A.posesWith(look)) shown = (await A.standingModel(m, look || desc, early).catch(() => null)) || m;
+        if (A.isPosed(m.obj) || A.posesWith(look)) {
+          const standing = A.standingModel(m, look || desc, early).catch(() => null);
+          // pose d'attente (pas assis) : on le montre ainsi pendant que la version debout se dessine
+          if (!A.isPosed(m.obj)) put(Object.assign({}, m, { obj: m.obj.clone(true) }));
+          shown = (await standing) || m;
+        }
       }
       if (mine !== S.loadToken) return;
       put(shown);

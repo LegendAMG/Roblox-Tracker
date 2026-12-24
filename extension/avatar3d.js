@@ -147,7 +147,8 @@
       const d = await r.json();
       if (d.state === "Completed" && d.imageUrl) return loadModel(d.imageUrl);
       if (d.state === "Error" || d.state === "Blocked") throw new Error("3D " + d.state);
-      await nap(i);
+      // un rendu prend environ 2 secondes : on redemande serré à ce moment-là pour l'afficher dès qu'il est prêt
+      await sleep(i === 0 ? 700 : i < 12 ? 250 : 900);
     }
     throw new Error("timeout");
   }
@@ -837,15 +838,86 @@
     + (draftOn() && !original ? t("Brouillon (rien n'est équipé sur ton compte)") + " · " : "");
   // un rendu par combinaison, gardé : revenir en arrière ou comparer est immédiat
   const renders = new Map();
-  async function renderLook(a) {
-    const key = JSON.stringify(definition(a));
-    if (!renders.has(key)) {
-      let m = await render3d(definition(a));
-      if (isPosed(m.obj)) m = (await standingModel(m, a).catch(() => null)) || m;
-      renders.set(key, m);
-      if (renders.size > 10) renders.delete(renders.keys().next().value);
+  // ce qui change l'apparence : type, objets, couleurs, tailles (l'ordre et les réglages fins n'y comptent pas)
+  const lookKey = (a) => JSON.stringify([a.playerAvatarType, (a.assets || []).map((x) => x.id).sort(), a.bodyColor3s || null, a.scales || a.scale || null]);
+  function renderLook(a) {
+    const key = lookKey(a);
+    let p = renders.get(key);
+    if (!p) {
+      p = (async () => {
+        const known = await memLoad(memGet(memKey(a))); // look déjà vu : son fichier est encore là
+        if (known) return known;
+        let m = await render3d(definition(a));
+        if (isPosed(m.obj)) m = (await standingModel(m, a).catch(() => null)) || m;
+        return m;
+      })();
+      renders.set(key, p);
+      p.catch(() => renders.delete(key));
+      if (renders.size > 12) renders.delete(renders.keys().next().value);
     }
-    return renders.get(key);
+    return p;
+  }
+
+  // ---------- changement demandé sur la page : on dessine le résultat sans attendre Roblox ----------
+  let held = 0, turn = 0, chain = null, targetKey = "", preparing = false, coolUntil = 0;
+  async function nextLook(base, m) {
+    const assets = base.assets || [];
+    if (m.type === "av:remove") return Object.assign({}, base, { assets: assets.filter((x) => x.id !== Number(m.id)) });
+    if (m.type === "av:type") return Object.assign({}, base, { playerAvatarType: m.value });
+    if (m.type === "av:scales") return Object.assign({}, base, { scales: Object.assign({}, base.scales, m.scales) });
+    if (m.type === "av:wear") {
+      const r = await send({ type: "av:plan", id: m.id, bundle: !!m.bundle, base: assets.map((x) => ({ id: x.id, t: (x.assetType && x.assetType.id) || 0, meta: x.meta })) });
+      if (!r.ok || !r.assets) return null;
+      return Object.assign({}, base, { assets: r.assets.map((x) => ({ id: x.id, meta: x.meta, assetType: { id: x.t, name: x.name } })) });
+    }
+    if (m.type === "av:outfit:wear") {
+      const d = await getJSON("https://avatar.roblox.com/v3/outfits/" + Number(m.id) + "/details", true);
+      return Object.assign({}, base, { assets: d.assets || [], bodyColor3s: d.bodyColor3s || base.bodyColor3s, scales: d.scale || base.scales, playerAvatarType: d.playerAvatarType || base.playerAvatarType });
+    }
+    return null;
+  }
+  const canPreview = () => V && mine && !draftOn() && host && host.isConnected && localStorage.getItem(LS) !== "1";
+  // clic : le rendu part en même temps que l'enregistrement chez Roblox
+  function intent(m) {
+    if (!canPreview()) return;
+    held++;
+    const my = ++turn, chip = host.shadowRoot.querySelector(".chip");
+    chip.textContent = t("Mise à jour de ton look…"); chip.classList.add("on");
+    // plusieurs clics rapides : chacun part du résultat du précédent
+    chain = (chain || Promise.resolve(mine)).then(async (base) => (await nextLook(base, m).catch(() => null)) || base);
+    chain.then(async (look) => {
+      if (my !== turn) return;
+      targetKey = lookKey(look);
+      const model = await renderLook(look);
+      if (my !== turn) return;
+      V.setModel(copyOf(model));
+      memPut(look, await meId(), model);
+      chip.classList.remove("on");
+    }).catch((e) => { console.warn("[Roblox Suivi] aperçu", e); if (my === turn) { targetKey = ""; chip.classList.remove("on"); } });
+  }
+  // souris posée sur un objet : son rendu se prépare, le clic sera alors presque immédiat
+  async function prepare(m) {
+    if (preparing || held || Date.now() < coolUntil || !canPreview()) return;
+    preparing = true;
+    try {
+      const look = await nextLook(mine, m);
+      if (look) await renderLook(look);
+    } catch (e) {
+      if (/429/.test(e && e.message)) coolUntil = Date.now() + 60000;
+    }
+    preparing = false;
+  }
+  // Roblox a répondu : on vérifie que ce qui est porté est bien ce qu'on dessine
+  async function settle() {
+    if (!V || !host || !host.isConnected) return;
+    held = 0; chain = null;
+    try {
+      await loadMine();
+      sig = await avatarSig();
+      if (targetKey === lookKey(mine)) return;
+      turn++; targetKey = "";
+      await refreshModel(false);
+    } catch (e) { /* la surveillance reprendra */ }
   }
   // l'affichage reçoit une copie : le rendu gardé reste intact
   const copyOf = (m) => Object.assign({}, m, { obj: m.obj.clone(true) });
@@ -1005,6 +1077,8 @@
         if (old && spec.key === key) shown = old; // avatar inchangé : fini
         else {
           shown = key ? await memLoad(memGet(key)) : null; // déjà vu avec ce look (tenue précédente remise)
+          // l'avatar a changé : Roblox met longtemps à refaire son image de profil, on fait dessiner le look exact
+          if (!shown && look && (!initial || (spec && spec.key !== key))) shown = await renderLook(look).then(copyOf, () => null);
           if (!shown) {
             // avatar à pose d'attente : le rendu debout est demandé tout de suite, pendant que le modèle de Roblox se prépare
             if (look && posesWith(look)) early = standingEarly(look);
@@ -1015,7 +1089,7 @@
           }
           V.setModel(shown);
         }
-        if (look) memPut(look, uid, shown);
+        if (look) { memPut(look, uid, shown); targetKey = lookKey(look); }
         loadFx().catch((e) => console.warn("[Roblox Suivi] particules", e));
       }
       sm.textContent = draftNote() + help; sm.classList.remove("err");
@@ -1031,7 +1105,7 @@
   async function poll() {
     clearTimeout(pollTimer);
     try {
-      if (!document.hidden && host && host.isConnected) {
+      if (!document.hidden && host && host.isConnected && !held) {
         const s = await avatarSig();
         if (sig && s !== sig) { sig = s; await refreshModel(false); }
         sig = s;
@@ -1126,6 +1200,7 @@
 
   // utilisé par profile.js (avatar des autres joueurs)
   window.RSAV = {
+    intent, prepare, settle,
     posesWith, Viewer, ENVS, bindControls, model3d, isPosed, standingModel, standingEarly, animsFor, memKey, memGet, memPut, memLoad,
     emitters: async (ids) => [].concat(...(await Promise.all(ids.map(accessoryEmitters)))),
   };

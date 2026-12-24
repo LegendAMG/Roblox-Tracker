@@ -1686,25 +1686,46 @@ async function avState() {
 async function avSetAssets(assets) {
   await avPost("/v2/avatar/set-wearing-assets", { assets });
 }
+// ce que tu porterais après avoir ajouté ces objets à la liste actuelle ({ id, t, meta })
+function avCompose(base, items) {
+  const ids = new Set(items.map((x) => x.id));
+  const swap = new Set(items.filter((x) => !AV_STACK.has(x.t)).map((x) => avGroup(x.t)));
+  const keep = base.filter((a) => !ids.has(a.id) && !swap.has(avGroup(a.t)));
+  let order = Math.max(0, ...keep.map((a) => (a.meta && a.meta.order) || 0));
+  return keep.concat(items.map((x) => (AV_LAYERED.has(x.t) ? { id: x.id, t: x.t, meta: { order: ++order, version: 1 } } : { id: x.id, t: x.t })));
+}
+// pour l'aperçu : la même liste, sans rien enregistrer
+async function avPlan(msg) {
+  const id = Number(msg.id);
+  if (!(Number.isSafeInteger(id) && id > 0)) throw new Error("id");
+  const base = (Array.isArray(msg.base) ? msg.base : []).slice(0, 100).map((a) => ({ id: Number(a.id), t: Number(a.t) || 0, meta: a.meta || undefined }));
+  const name = (ty) => (ty === 17 ? "Head" : ty === 79 ? "DynamicHead" : ty >= 48 && ty <= 56 ? "PoseAnimation" : "");
+  return { assets: avCompose(base, await avItems(id, !!msg.bundle)).map((a) => ({ id: a.id, t: a.t, meta: a.meta, name: name(a.t) })) };
+}
 async function avAdd(items) {
   if (!items.length) throw new Error(L("Rien à porter.", "Nothing to wear."));
   const m = await avRead();
-  const ids = new Set(items.map((x) => x.id));
-  const swap = new Set(items.filter((x) => !AV_STACK.has(x.t)).map((x) => avGroup(x.t)));
-  const keep = m.assets.filter((a) => !ids.has(a.id) && !swap.has(avGroup((a.assetType && a.assetType.id) || 0)));
-  let order = Math.max(0, ...keep.map((a) => (a.meta && a.meta.order) || 0));
-  await avSetAssets(keep.map(avSlim).concat(items.map((x) => (AV_LAYERED.has(x.t) ? { id: x.id, meta: { order: ++order, version: 1 } } : { id: x.id }))));
+  const base = m.assets.map((a) => ({ id: a.id, t: (a.assetType && a.assetType.id) || 0, meta: a.meta }));
+  await avSetAssets(avCompose(base, items).map(avSlim));
   const have = new Set((await avRead()).assets.map((a) => a.id));
   if (items.every((x) => !have.has(x.id))) throw new Error(L("Roblox n'a pas gardé l'objet (limite atteinte, ou objet que tu ne possèdes pas).", "Roblox did not keep the item (limit reached, or you do not own it)."));
 }
+const avBundles = new Map();
 async function avWear(msg) {
   const id = Number(msg.id);
   if (!(Number.isSafeInteger(id) && id > 0)) throw new Error("id");
-  if (!msg.bundle) {
+  return avAdd(await avItems(id, !!msg.bundle));
+}
+// les objets ({ id, t }) derrière un objet ou un pack
+async function avItems(id, bundle) {
+  if (!bundle) {
     const ty = (await tryTypes([id]))[0];
     if (!ty || !ty.typeId) throw new Error(L("Objet inconnu.", "Unknown item."));
-    return avAdd([{ id, t: ty.typeId }]);
+    return [{ id, t: ty.typeId }];
   }
+  return cached(avBundles, id, 600000, () => avBundleItems(id));
+}
+async function avBundleItems(id) {
   const b = await api(`https://catalog.roblox.com/v1/bundles/${id}/details`);
   const items = [], assets = [];
   for (const it of b.items || []) {
@@ -1714,7 +1735,7 @@ async function avWear(msg) {
     } else if (it.type === "Asset") assets.push(it.id);
   }
   if (assets.length) items.push(...(await tryTypes(assets)).map((x) => ({ id: x.id, t: x.typeId })));
-  return avAdd([...new Map(items.filter((x) => x.t).map((x) => [x.id, x])).values()]);
+  return [...new Map(items.filter((x) => x.t).map((x) => [x.id, x])).values()];
 }
 async function avRemove(id) {
   const m = await avRead();
@@ -1828,6 +1849,7 @@ async function avHandle(msg) {
   if (msg.type === "av:items") return String(msg.cat).startsWith("worn:") ? avRecent(String(msg.cat).slice(5), msg.cursor) : pgInventory(me.id, msg.cat, msg.cursor);
   if (msg.type === "av:emotes") return avEmotes();
   if (msg.type === "av:outfits") return avOutfits(msg.cursor);
+  if (msg.type === "av:plan") return avPlan(msg);
   const writes = {
     "av:wear": () => avWear(msg), "av:remove": () => avRemove(msg.id), "av:color": () => avColor(msg.color),
     "av:scales": () => avScales(msg.scales), "av:type": () => avType(msg.value), "av:outfit:wear": () => avOutfitWear(msg.id),
