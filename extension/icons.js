@@ -23,7 +23,8 @@
     probe.className = "icon icon-" + name + (name.includes("ropro") ? " ropro-sidebar-glyph" : "");
     probe.style.display = "none";
     (document.body || document.documentElement).append(probe);
-    const css = getComputedStyle(probe);
+    // l'image de RoPro n'est posée que sur ses propres boutons : on la lit sur celui qui est dans la page
+    const css = getComputedStyle((name.includes("ropro") && document.querySelector(".ropro-sidebar-glyph.icon-" + name)) || probe);
     const v = css.getPropertyValue("--svg").trim();
     // les entrées ajoutées par RoPro ont leur image à lui, posée en masque
     const mask = name.includes("ropro") ? css.maskImage || css.webkitMaskImage || "" : "";
