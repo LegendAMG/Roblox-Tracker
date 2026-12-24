@@ -36,7 +36,9 @@
   // la page Avatar de Roblox n'a pas la balise « user-data » : on reprend l'identifiant vu sur les autres pages (si on est bien connecté)
   const myId = () => { const m = meta(); const id = m ? Number(m.getAttribute("data-userid")) || 0 : 0; return id || (document.body && document.body.classList.contains("logged-in") && Number(C.uid)) || 0; };
   const okImg = (u) => typeof u === "string" && /^https:\/\/[a-z0-9.-]+\.(rbxcdn\.com|roblox\.com)\//i.test(u);
-  const widthKey = () => String(window.innerWidth);
+  // pas un simple nombre : un objet range les clés numériques de la plus petite à la plus grande, et le ménage
+  // (les 4 dernières largeurs vues) effaçait alors la largeur la plus étroite à peine enregistrée
+  const widthKey = () => "w" + window.innerWidth;
   function el(tag, attrs, ...kids) {
     const e = document.createElement(tag);
     for (const k in attrs || {}) {

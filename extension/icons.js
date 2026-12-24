@@ -3,7 +3,7 @@
 (() => {
   "use strict";
   if (window.RSIcons) return;
-  const KEY = "rsIcons", OK = /^url\((["']?)data:image\/svg\+xml[,;]/;
+  const KEY = "rsIcons", OK = /^url\((["']?)data:image\/svg\+xml[,;]/, OWN = /^url\("chrome-extension:\/\/[a-z]+\/[^"()]+"\)$/;
   let cache = {};
   try { cache = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch (e) {}
   const wanted = new Set(), checked = new Set();
@@ -20,12 +20,15 @@
   }
   function read(name) {
     const probe = document.createElement("span");
-    probe.className = "icon icon-" + name;
+    probe.className = "icon icon-" + name + (name.includes("ropro") ? " ropro-sidebar-glyph" : "");
     probe.style.display = "none";
     (document.body || document.documentElement).append(probe);
-    const v = getComputedStyle(probe).getPropertyValue("--svg").trim();
+    const css = getComputedStyle(probe);
+    const v = css.getPropertyValue("--svg").trim();
+    // les entrées ajoutées par RoPro ont leur image à lui, posée en masque
+    const mask = name.includes("ropro") ? css.maskImage || css.webkitMaskImage || "" : "";
     probe.remove();
-    return OK.test(v) ? v : "";
+    return OK.test(v) ? v : OWN.test(mask) ? mask : "";
   }
   // la feuille de style de Roblox arrive après nos blocs : on repasse quelques fois, pas indéfiniment
   function refresh() {
