@@ -204,8 +204,8 @@
     function tabs() {
       const t1 = (k, label) => el("button", { type: "button", class: "gt" + (tab === k ? " on" : ""), onclick: () => { if (tab !== k) { tab = k; tabs(); show(); } } }, label);
       return el("div", { class: "gtabs" }, t1("home", t("Accueil")),
-        el("a", { class: "gt", href: orig.replace(/#.*$/, "") + "#!/forums", title: t("Le forum reste sur la page de Roblox") }, "Posts ↗"),
-        t1("store", t("Boutique")), t1("members", t("Membres")));
+        t1("forum", t("Forum")), t1("store", t("Boutique")), t1("members", t("Membres")),
+        data && (data.manage || data.canShout || data.canAccept || data.canRank || data.canKick) ? t1("manage", t("Gérer")) : false);
     }
     const tabBar = el("div");
     function show() {
@@ -213,13 +213,15 @@
       if (!data) return;
       if (tab === "store") return store();
       if (tab === "members") return members();
+      if (tab === "forum") return window.RSGroupMore.forum(ctx, id, data, pane);
+      if (tab === "manage") return window.RSGroupMore.manage(ctx, id, data, pane, () => load());
       home();
     }
     const pct = (g) => (g.like >= 0 ? "👍 " + g.like + "%  " : "") + "👤 " + num(g.playing || 0);
     function home() {
       const x = data;
       pane.replaceChildren(
-        el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Annonces")), x.canShout ? [el("span", { class: "sp" }), el("a", { class: "b", href: orig }, t("Créer une annonce"))] : false),
+        el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Annonces")), x.canShout ? [el("span", { class: "sp" }), el("button", { class: "b", type: "button", onclick: () => { tab = "manage"; tabs(); show(); } }, t("Créer une annonce"))] : false),
           x.shout ? [el("div", { class: "txt" }, x.shout), el("div", { class: "by" }, x.shoutBy + (x.shoutAt ? " · " + day(x.shoutAt) : ""))] : el("div", { class: "by" }, t("Pas encore d'annonce."))),
         x.games.length ? el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Expériences"))), el("div", { class: "grid" }, x.games.map((g) => card("/games/" + g.p + "/" + slug(g.n), g.i, g.n, pct(g) + " · " + num(g.visits) + " " + t("visites"))))) : "",
         x.pay && x.pay.length ? el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Paiements"))),
@@ -292,16 +294,12 @@
         return b;
       };
       pop.append(...[
-        x.manage ? link(t("Configurer la communauté"), "/communities/configure?id=" + id) : null,
         x.member ? (x.primary
           ? act(t("Retirer la communauté principale"), "unprimary", false, () => { data.primary = false; })
           : act(t("Rendre principale"), "primary", false, () => { data.primary = true; })) : null,
         x.member && x.rank !== 255 ? act(t("Quitter la communauté"), "leave", true, () => Object.assign(data, { member: false, primary: false, manage: false, canShout: false, role: "", rank: 0 })) : null,
-        x.rank === 255 ? link(t("Transférer le groupe") + " ↗", "https://create.roblox.com/dashboard/group/profile?activeTab=GroupProfileTab&groupId=" + id, true) : null,
-        x.rank === 255 ? link(t("Désactiver le groupe") + " ↗", "https://create.roblox.com/dashboard/group/profile?activeTab=GroupProfileTab&groupId=" + id, true) : null,
         el("button", { type: "button", onclick: (e) => { const b = e.currentTarget; navigator.clipboard.writeText(location.origin + location.pathname).then(() => { b.textContent = t("Lien copié ✓"); }, () => {}); } }, t("Copier le lien")),
         uid ? link(t("Signaler"), "/report-abuse/?targetId=" + id + "&submitterId=" + uid + "&abuseVector=group") : null,
-        link(t("Page Roblox complète"), orig),
       ].filter(Boolean));
       const btn = el("button", { class: "b dots", type: "button", title: t("Plus d'actions"), "aria-label": t("Plus d'actions"), "aria-haspopup": "true", onclick: () => { pop.hidden = !pop.hidden; } }, window.RSIcons.make("regular-three-dots-horizontal", "20px", document.createTextNode("⋯")));
       const wrap = el("div", { class: "more-menu", onfocusout: (e) => { if (e.relatedTarget && !wrap.contains(e.relatedTarget)) pop.hidden = true; }, onkeydown: (e) => { if (e.key === "Escape") pop.hidden = true; } }, btn, pop);

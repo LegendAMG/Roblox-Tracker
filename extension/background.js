@@ -2174,7 +2174,7 @@ async function pgGroup(id) {
     pay: payRows.map((x) => ({ id: x.user.userId, n: x.user.displayName || x.user.username || "", pct: Number(x.percentage) || 0, role: payRole[x.user.userId] || "", i: payHeads[x.user.userId] || "" })),
     links: ((links && links.data) || []).filter((x) => x.url && /^https?:\/\//i.test(x.url)).slice(0, 8).map((x) => ({ t: x.title || x.type || "", u: x.url })),
     allies: allyRows.map((x) => ({ id: x.id, n: x.name || "", m: x.memberCount || 0, i: allyIcons[x.id] || "" })),
-    roles: ((roleList && roleList.roles) || []).filter((x) => x.id && x.rank > 0).sort((a, b) => b.rank - a.rank).map((x) => ({ id: x.id, n: x.name || "", m: x.memberCount || 0 })),
+    roles: ((roleList && roleList.roles) || []).filter((x) => x.id && x.rank > 0).sort((a, b) => b.rank - a.rank).map((x) => ({ id: x.id, n: x.name || "", m: x.memberCount || 0, rank: x.rank })),
     rank: (mine && mine.role && mine.role.rank) || 0,
     ...pgRights(membership),
   };
@@ -2185,7 +2185,8 @@ function pgRights(m) {
   const perms = (m && m.permissions) || {};
   const any = ["groupMembershipPermissions", "groupManagementPermissions", "groupEconomyPermissions"]
     .some((k) => Object.entries(perms[k] || {}).some(([name, v]) => v === true && !/^view(GroupPayouts|Analytics)$/.test(name)));
-  return { member: rank > 0, primary: !!(m && m.isPrimary), manage: rank === 255 || any, canShout: !!(perms.groupPostsPermissions && perms.groupPostsPermissions.postToStatus) };
+  const can = perms.groupMembershipPermissions || {};
+  return { member: rank > 0, primary: !!(m && m.isPrimary), manage: rank === 255 || any, canAccept: !!can.inviteMembers, canRank: !!can.changeRank, canKick: !!can.removeMembers, canShout: !!(perms.groupPostsPermissions && perms.groupPostsPermissions.postToStatus) };
 }
 async function pgGroupAct(id, act) {
   const me = await getMe();
@@ -2270,6 +2271,7 @@ async function actHandle(msg) {
   if (!(Number.isSafeInteger(id) && id > 0)) throw new Error("bad request");
   const post = (url, body) => api(url, { method: "POST", body: JSON.stringify(body || {}) });
   if (msg.type === "act:buy") return actBuy(me, id, msg);
+  if (/^act:(g|forum)-/.test(msg.type)) return actGroup(me, id, msg);
   const G = "https://games.roblox.com/v1";
   if (msg.type === "act:gameprice") {
     const d = (((await api(`${G}/games/games-product-info?universeIds=${id}`)) || {}).data || [])[0] || {};
@@ -2310,6 +2312,95 @@ async function actHandle(msg) {
     await api(`https://users.roblox.com/v1/users/${me.id}/display-names`, { method: "PATCH", body: JSON.stringify({ newDisplayName: name }) });
     profFastCache.delete(me.id); profExtraCache.delete(me.id);
   } else throw new Error("bad request");
+  return {};
+}
+// ---------- communauté : forum et gestion ----------
+// le texte d'un message du forum (Roblox le range dans un petit arbre)
+function forumText(c) {
+  if (!c) return "";
+  if (c.plainText) return String(c.plainText);
+  if (c.markdown) return String(c.markdown);
+  try {
+    const walk = (n) => (typeof n.text === "string" ? n.text : (n.children || []).map(walk).join(""));
+    const doc = typeof c.slate === "string" ? JSON.parse(c.slate) : c.slate;
+    return ((doc && doc.children) || []).map(walk).join("\n");
+  } catch (e) { return ""; }
+}
+async function forumRows(list) {
+  const who = list.map((x) => x.createdBy).filter((x) => x > 0);
+  const missing = [...new Set(list.filter((x) => !(x.creatorInfo && x.creatorInfo.displayName) && x.createdBy > 0).map((x) => x.createdBy))];
+  const names = {};
+  if (missing.length) {
+    const d = await api("https://users.roblox.com/v1/users", { method: "POST", body: JSON.stringify({ userIds: missing.slice(0, 100), excludeBannedUsers: false }) }).catch(() => null);
+    for (const u of (d && d.data) || []) names[u.id] = u.displayName || u.name;
+  }
+  const heads = await headsOf(who);
+  return list.map((x) => {
+    const info = x.creatorInfo || {};
+    return { by: info.displayName || x.creatorDisplayName || names[x.createdBy] || "?", role: info.groupRoleName || "", i: heads[x.createdBy] || "", when: x.createdAt || "", text: forumText(x.content) };
+  });
+}
+async function actGroup(me, id, msg) {
+  const G = "https://groups.roblox.com/v1/groups/" + id;
+  const send = (method, url, body) => api(url, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = (max) => String(msg.text || "").slice(0, max);
+  const user = () => { const u = Number(msg.user); if (!(Number.isSafeInteger(u) && u > 0)) throw new Error("bad request"); return u; };
+  const uuid = (v) => { if (!/^[\w-]{1,64}$/.test(String(v || ""))) throw new Error("bad request"); return String(v); };
+  const cur = msg.cursor ? "&cursor=" + encodeURIComponent(String(msg.cursor).slice(0, 500)) : "";
+  const t = msg.type;
+  if (t === "act:forum-cats") {
+    const d = await api(G + "/forums");
+    return { items: (d.data || []).filter((x) => !x.archivedAt).map((x) => ({ id: x.id, name: x.name || "" })) };
+  }
+  if (t.startsWith("act:forum-")) {
+    const F = G + "/forums/" + uuid(msg.cat);
+    if (t === "act:forum-posts") {
+      const d = await api(F + "/posts?includeCommentCount=true&limit=20&sortOrder=Desc" + cur);
+      const list = d.data || [], rows = await forumRows(list.map((p) => Object.assign({}, p.firstComment, { createdBy: (p.firstComment && p.firstComment.createdBy) || p.createdBy, createdAt: p.createdAt })));
+      return { next: d.nextPageCursor || "", items: list.map((p, i) => Object.assign(rows[i], { id: p.id, title: p.name || p.nameToDisplay || "", comments: p.commentCount || 0, pinned: !!p.isPinned, locked: !!p.isLocked })) };
+    }
+    if (t === "act:forum-comments") {
+      const d = await api(F + "/posts/" + uuid(msg.post) + "/comments?limit=25&sortOrder=Asc" + cur);
+      const list = (d.data || []).filter((x) => !x.deletedAt), rows = await forumRows(list);
+      return { next: d.nextPageCursor || "", items: list.map((x, i) => Object.assign(rows[i], { thread: x.threadId || "", replies: x.threadCommentCount || 0 })) };
+    }
+    if (!text(2000).trim()) throw new Error("bad request");
+    if (t === "act:forum-post") {
+      const title = String(msg.title || "").trim().slice(0, 100);
+      if (!title) throw new Error("bad request");
+      await send("POST", F + "/posts", { title, content: text(2000) });
+    } else if (t === "act:forum-reply") await send("POST", F + "/posts/" + uuid(msg.post) + "/comments", { content: text(2000) });
+    else throw new Error("bad request");
+    return {};
+  }
+  if (t === "act:g-shout") await send("PATCH", G + "/status", { message: text(255) });
+  else if (t === "act:g-desc") await send("PATCH", G + "/description", { description: text(1000) });
+  else if (t === "act:g-settings") return { approval: !!(await api(G + "/settings")).isApprovalRequired };
+  else if (t === "act:g-approval") await send("PATCH", G + "/settings", { isApprovalRequired: !!msg.on });
+  else if (t === "act:g-requests") {
+    const d = await api(G + "/join-requests?limit=50&sortOrder=Desc");
+    const list = (d.data || []).filter((x) => x.requester && x.requester.userId);
+    const heads = await headsOf(list.map((x) => x.requester.userId));
+    return { items: list.map((x) => ({ id: x.requester.userId, n: x.requester.displayName || x.requester.username || "", i: heads[x.requester.userId] || "", when: x.created || "" })) };
+  } else if (t === "act:g-request") await send(msg.accept ? "POST" : "DELETE", G + "/join-requests/users/" + user());
+  else if (t === "act:g-find") {
+    const name = String(msg.name || "").trim();
+    if (!name) throw new Error(L("Écris un pseudo.", "Type a username."));
+    const d = await send("POST", "https://users.roblox.com/v1/usernames/users", { usernames: [name], excludeBannedUsers: false });
+    const u = d && d.data && d.data[0];
+    if (!u) throw new Error(L("Joueur introuvable.", "Player not found."));
+    const roles = await api(`https://groups.roblox.com/v1/users/${u.id}/groups/roles`);
+    const mine = (roles.data || []).find((x) => x.group && x.group.id === id);
+    if (!mine) throw new Error(L("Ce joueur n'est pas dans la communauté.", "This player isn't in the community."));
+    const heads = await headsOf([u.id]);
+    return { user: u.id, n: u.displayName || u.name, i: heads[u.id] || "", role: mine.role.id, roleName: mine.role.name || "" };
+  } else if (t === "act:g-rank") {
+    const role = Number(msg.role);
+    if (!(Number.isSafeInteger(role) && role > 0)) throw new Error("bad request");
+    await send("PATCH", G + "/users/" + user(), { roleId: role });
+  } else if (t === "act:g-kick") await send("DELETE", G + "/users/" + user());
+  else if (t === "act:g-owner") await send("POST", G + "/change-owner", { userId: user() });
+  else throw new Error("bad request");
   return {};
 }
 // Roblox demande parfois un captcha ou un code : seule sa propre fenêtre peut l'afficher
