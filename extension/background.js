@@ -2238,6 +2238,11 @@ async function actBuy(me, id, msg) {
     // les pass ont leur propre adresse d'achat (celle qu'utilise la page de Roblox)
     return done(await post(`https://apis.roblox.com/game-passes/v1/game-passes/${p.ProductId}/purchase`, { expectedCurrency: 1, expectedPrice: price, expectedSellerId: p.Creator && p.Creator.Id }));
   }
+  if (msg.kind === "game") {
+    const d = (((await api(`https://games.roblox.com/v1/games/games-product-info?universeIds=${id}`)) || {}).data || [])[0];
+    if (!d || !d.isForSale || !d.productId) throw unsold();
+    return product(d.productId, d.price || 0, d.sellerId);
+  }
   if (msg.kind === "bundle") {
     const c = await api(`https://catalog.roblox.com/v1/catalog/items/${id}/details?itemType=Bundle`);
     if (c && c.collectibleItemId) return collectible(c.collectibleItemId);
@@ -2254,10 +2259,46 @@ async function actBuy(me, id, msg) {
 async function actHandle(msg) {
   const me = await getMe();
   if (!me) throw new Error(L("non connecté", "not signed in"));
+  // « me prévenir » d'un événement : son numéro dépasse ce qu'un nombre sait garder, il reste en texte
+  if (msg.type === "act:rsvp") {
+    if (!/^[0-9]{1,24}$/.test(String(msg.id))) throw new Error("bad request");
+    await api(`https://apis.roblox.com/virtual-events/v1/virtual-events/${msg.id}/rsvps`, { method: "POST", body: JSON.stringify({ rsvpStatus: msg.on ? "going" : "notGoing" }) });
+    for (const [k] of gpMoreCache) gpMoreCache.delete(k);
+    return {};
+  }
   const id = Number(msg.id);
   if (!(Number.isSafeInteger(id) && id > 0)) throw new Error("bad request");
   const post = (url, body) => api(url, { method: "POST", body: JSON.stringify(body || {}) });
   if (msg.type === "act:buy") return actBuy(me, id, msg);
+  const G = "https://games.roblox.com/v1";
+  if (msg.type === "act:gameprice") {
+    const d = (((await api(`${G}/games/games-product-info?universeIds=${id}`)) || {}).data || [])[0] || {};
+    return { price: d.isForSale ? Number(d.price) || 0 : 0 };
+  }
+  // serveurs privés (id : le lieu pour la liste, l'univers pour créer, le serveur pour le reste)
+  if (msg.type === "act:ps-list") {
+    const d = await api(`${G}/games/${id}/private-servers?limit=50`);
+    return { me: me.id, items: (d.data || []).filter((x) => x.vipServerId).map((x) => ({ id: x.vipServerId, name: x.name || "", code: x.accessCode || "", owner: (x.owner && (x.owner.displayName || x.owner.name)) || "", ownerId: (x.owner && x.owner.id) || 0, n: x.playing || 0, max: x.maxPlayers || 0 })) };
+  }
+  if (msg.type === "act:ps-get") {
+    const d = await api(`${G}/vip-servers/${id}`);
+    return { name: d.name || "", active: d.active !== false, link: d.link || "", friends: !!(d.permissions && d.permissions.friendsAllowed) };
+  }
+  if (msg.type === "act:ps-create") {
+    const name = String(msg.name || "").trim().slice(0, 50), price = Number(msg.price);
+    if (!name || !(Number.isSafeInteger(price) && price >= 0)) throw new Error("bad request");
+    await post(`${G}/games/vip-servers/${id}`, { name, expectedPrice: price, idempotencyKey: crypto.randomUUID() });
+    return {};
+  }
+  if (msg.type === "act:ps-set") {
+    const patch = (url, body) => api(url, { method: "PATCH", body: JSON.stringify(body) });
+    if (typeof msg.friends === "boolean") await patch(`${G}/vip-servers/${id}/permissions`, { friendsAllowed: msg.friends });
+    else if (typeof msg.active === "boolean") await patch(`${G}/vip-servers/${id}`, { active: msg.active });
+    else if (msg.newLink) await patch(`${G}/vip-servers/${id}`, { newJoinCode: true });
+    else if (String(msg.name || "").trim()) await patch(`${G}/vip-servers/${id}`, { name: String(msg.name).trim().slice(0, 50) });
+    else throw new Error("bad request");
+    return {};
+  }
   if (msg.type === "act:collect") await post(`https://inventory.roblox.com/v1/collections/items/${msg.bundle ? "bundle" : "asset"}/${id}`);
   else if (msg.type === "act:trust") await post(`https://friends.roblox.com/v1/users/${id}/send-trusted-friend-request`);
   else if (msg.type === "act:archive") await post(`https://privatemessages.roblox.com/v1/messages/${msg.undo ? "unarchive" : "archive"}`, { messageIds: [id] });
@@ -2722,11 +2763,25 @@ async function gpMine(u) {
 // passes, badges et jeux recommandés (sous la ligne de flottaison : arrivent après)
 async function gpMore(u) {
   return cached(gpMoreCache, u, 300000, async () => {
-    const [pa, ba, re] = await Promise.all([
-      gpSoft(api(`https://apis.roblox.com/game-passes/v1/universes/${u}/game-passes?passView=Full&pageSize=50`), {}),
+    const allPasses = async () => {
+      const out = [];
+      let token = "";
+      for (let i = 0; i < 6; i++) {
+        const d = await gpSoft(api(`https://apis.roblox.com/game-passes/v1/universes/${u}/game-passes?passView=Full&pageSize=50` + (token ? "&pageToken=" + encodeURIComponent(token) : "")), {});
+        out.push(...(d.gamePasses || []));
+        token = d.nextPageToken || "";
+        if (!token) break;
+      }
+      return { gamePasses: out };
+    };
+    const [pa, ba, re, ev] = await Promise.all([
+      allPasses(),
       gpSoft(api(`https://badges.roblox.com/v1/universes/${u}/badges?limit=25&sortOrder=Asc`), {}),
       gpSoft(api(`https://games.roblox.com/v1/games/recommendations/game/${u}?maxRows=14`), {}),
+      gpSoft(api(`https://apis.roblox.com/virtual-events/v1/universes/${u}/virtual-events`), {}),
     ]);
+    const events = (ev.data || []).filter((e) => e.eventStatus === "active" && Date.parse(e.eventTime && e.eventTime.endUtc) > Date.now()).slice(0, 8)
+      .map((e) => ({ id: String(e.id), title: e.displayTitle || e.title || "", desc: e.displayDescription || e.description || "", start: e.eventTime.startUtc, end: e.eventTime.endUtc, going: e.userRsvpStatus === "going" }));
     const passes = (pa.gamePasses || []).map((p) => ({ id: p.id, n: p.displayName || p.name || "", price: p.price, sale: !!p.isForSale, owned: !!p.isOwned }));
     const badges = (ba.data || []).filter((b) => b.enabled !== false).map((b) => ({ id: b.id, n: b.displayName || b.name || "", desc: b.displayDescription || b.description || "" }));
     const recs = (re.games || []).filter((g) => !g.isSponsored).map((g) => ({ u: g.universeId, p: g.placeId, n: g.name, pc: g.playerCount || 0, up: g.totalUpVotes || 0, dn: g.totalDownVotes || 0 }));
@@ -2745,7 +2800,7 @@ async function gpMore(u) {
     for (const p of passes) p.i = ip[p.id] || "";
     for (const b of badges) b.i = ib[b.id] || "";
     for (const r of recs) r.i = ir[r.u] || "";
-    return { passes, badges, recs };
+    return { passes, badges, recs, events };
   });
 }
 // mêmes actions que les boutons de la page de Roblox, seulement quand tu cliques

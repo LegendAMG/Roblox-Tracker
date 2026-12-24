@@ -94,7 +94,6 @@
   const fmtN = (n) => n >= 1e9 ? (n / 1e9).toFixed(1).replace(/\.0$/, "") + "B" : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace(/\.0$/, "") + "M" : n >= 1000 ? (n / 1000).toFixed(n >= 1e4 ? 0 : 1).replace(/\.0$/, "") + "K" : String(n);
   const fmtD = (iso) => { const d = new Date(iso); return isNaN(d) ? "—" : d.toLocaleDateString(RS.lang() === "en" ? "en-US" : "fr-FR", { day: "numeric", month: "short", year: "numeric" }); };
   const slug = () => location.pathname;
-  const toRoblox = (hash) => location.assign(slug() + "?rs=orig" + (hash || ""));
 
   const CSS = `
     :host{all:initial;display:block}
@@ -225,9 +224,23 @@
     show(0);
   }
 
+  // jeu payant : on l'achète ici ; sinon on dit pourquoi on ne peut pas jouer
+  let priced = false;
+  async function cannotPlay() {
+    if (ME.playStatus === "PurchaseRequired") {
+      const r = await send({ type: "act:gameprice", id: G.u });
+      if (r.ok && r.price > 0) {
+        const buy = window.RSShop.buy({ el, send }, { kind: "game", id: G.u, price: r.price, cls: "btn go", done: () => setTimeout(() => location.reload(), 1200) });
+        if (ui.play.isConnected) ui.play.replaceWith(buy);
+        return;
+      }
+    }
+    toast(ME.playText || t("Ce jeu n'est pas jouable pour toi."));
+  }
+
   function play() {
     if (BAN) { seeAnyway = false; drawBan(); return window.scrollTo(0, 0); }
-    if (ME && !ME.playable) return toRoblox();
+    if (ME && !ME.playable) return cannotPlay();
     ui.playLabel.textContent = t("Lancement…");
     clearTimeout(play.t);
     play.t = setTimeout(() => { ui.playLabel.textContent = t("Jouer"); }, 4000);
@@ -268,10 +281,12 @@
     ui.by.replaceChildren(...(c.name ? [t("Par "), el("a", { href }, c.name), c.verified ? window.RSBadges.one("verified") : ""] : [""]));
 
     const blocked = !!BAN || (ME && !ME.playable);
-    const why = !blocked ? "" : BAN ? t("Tu es banni de ce jeu") : ME.playStatus === "PurchaseRequired" ? t("Jeu payant : voir sur la page Roblox") : t("Indisponible pour ton compte : voir sur la page Roblox");
+    const why = !blocked ? "" : BAN ? t("Tu es banni de ce jeu") : ME.playStatus === "PurchaseRequired" ? t("Jeu payant") : t("Indisponible pour ton compte");
     ui.playLabel = el("span", {}, blocked ? why : t("Jouer"));
     ui.play.className = "play" + (blocked ? " off" : "");
     ui.play.replaceChildren(blocked ? "" : svg(ICO.play), ui.playLabel);
+    // jeu payant : le bouton d'achat remplace « Jouer » dès qu'on connaît le prix
+    if (!priced && G && G.u && ME && !BAN && !ME.playable && ME.playStatus === "PurchaseRequired") { priced = true; cannotPlay(); }
 
     const tot = (G.up || 0) + (G.down || 0), known = !!(ME && !ME.signedOut);
     ui.acts.replaceChildren(
@@ -318,6 +333,11 @@
 
   function aboutTab() {
     const out = [el("div", { class: "card sec" }, el("h3", {}, t("Description")), el("p", { class: "desc" }, G.desc || t("Aucune description.")))];
+    const invite = new URLSearchParams(location.search).get("privateServerLinkCode");
+    if (invite) out.unshift(el("div", { class: "card sec" }, el("h3", {}, t("Invitation à un serveur privé")), el("button", { type: "button", class: "btn go", onclick: () => joinPrivate("", invite) }, t("Rejoindre"))));
+    if (MORE && MORE.events && MORE.events.length) out.push(el("div", { class: "card sec" }, el("h3", {}, t("Événements"), el("small", {}, MORE.events.length)), MORE.events.map((ev) => el("div", { style: "border-top:1px solid #3a3d40;padding:10px 0;display:flex;gap:12px;align-items:center;flex-wrap:wrap" },
+      el("div", { style: "flex:1;min-width:220px" }, el("b", {}, ev.title), el("small", { style: "display:block" }, new Date(ev.start).toLocaleString() + " → " + new Date(ev.end).toLocaleString()), ev.desc ? el("p", { class: "desc", style: "margin:4px 0 0" }, ev.desc) : false),
+      sure(ev.going ? t("Je participe ✓") : t("Me prévenir"), null, async () => { const r = await send({ type: "act:rsvp", id: ev.id, on: !ev.going }); if (r.ok) { ev.going = !ev.going; drawTab(); } return r; })))));
     if (MORE && MORE.badges.length) out.push(el("div", { class: "card sec" }, el("h3", {}, t("Badges"), el("small", {}, MORE.badges.length)), el("div", { class: "grid" }, MORE.badges.map((b) => item("/badges/" + b.id + "/-", b.i, b.n, b.desc)))));
     if (MORE && MORE.recs.length) out.push(el("div", { class: "card sec" }, el("h3", {}, t("Jeux recommandés")), el("div", { class: "grid" }, MORE.recs.map((r) => item("/games/" + r.p + "/-", r.i, r.n, fmtN(r.pc) + " " + t("joueurs"))))));
     return out;
@@ -326,8 +346,7 @@
     if (!MORE) return [el("div", { class: "card sec" }, el("div", { class: "note" }, t("Chargement…")))];
     const sale = MORE.passes.filter((p) => p.sale || p.owned);
     return [el("div", { class: "card sec" }, el("h3", {}, t("Passes"), el("small", {}, sale.length)),
-      sale.length ? el("div", { class: "grid" }, sale.map((p) => item("/game-pass/" + p.id + "/-", p.i, p.n, p.owned ? t("Possédé") : p.price != null ? window.RSIcons.robux("R$ " + Number(p.price).toLocaleString()) : t("Gratuit"), p.owned ? "ok" : ""))) : el("div", { class: "note" }, t("Ce jeu ne vend aucun passe.")),
-      el("div", { class: "foot" }, el("button", { type: "button", class: "btn", onclick: () => toRoblox("#!/store") }, t("Boutique complète sur Roblox"))))];
+      sale.length ? el("div", { class: "grid" }, sale.map((p) => item("/game-pass/" + p.id + "/-", p.i, p.n, p.owned ? t("Possédé") : p.price != null ? window.RSIcons.robux("R$ " + Number(p.price).toLocaleString()) : t("Gratuit"), p.owned ? "ok" : ""))) : el("div", { class: "note" }, t("Ce jeu ne vend aucun passe.")))];
   }
 
   function serverList() {
@@ -379,12 +398,80 @@
     if (!SRV) { loadServers(); return [...ui.body.childNodes]; } // loadServers a déjà dessiné « Chargement… »
     const sel = el("select", { "aria-label": t("Trier"), onchange: (ev) => { srvSort = ev.target.value; drawTab(); } },
       ...[["friends", "Amis d'abord"], ["few", "Moins de joueurs"], ["many", "Plus de joueurs"], ["ping", "Meilleur ping"]].map(([v, l]) => el("option", { value: v, selected: v === srvSort ? "selected" : false }, t(l))));
-    return [el("div", { class: "card sec" },
+    return [privateCard(), el("div", { class: "card sec" },
       el("div", { class: "bar" }, el("h3", { style: "margin:0" }, t("Serveurs publics")), el("span", { class: "sp" }), sel,
-        el("button", { type: "button", class: "btn", onclick: () => loadServers(true) }, SRV.loading ? t("Chargement…") : t("Actualiser")),
-        el("button", { type: "button", class: "btn", onclick: () => toRoblox("#!/game-instances") }, t("Serveurs privés"))),
+        el("button", { type: "button", class: "btn", onclick: () => loadServers(true) }, SRV.loading ? t("Chargement…") : t("Actualiser"))),
       SRV.error ? el("div", { class: "note" }, t("Impossible de charger les serveurs : ") + SRV.error) : "",
       SRV.servers ? serverList() : SRV.error ? "" : el("div", { class: "note" }, t("Chargement…")))];
+  }
+
+  // ---------- serveurs privés ----------
+  let PS = null;
+  const meta = () => document.getElementById("game-detail-meta-data");
+  const joinPrivate = (code, link) => window.postMessage({ rsuiviPrivate: { place: PID, code: code || "", link: link || "" } }, location.origin);
+  async function loadPrivate() {
+    PS = PS || { loading: true };
+    const r = await send({ type: "act:ps-list", id: PID });
+    PS = r.ok ? { me: r.me, items: r.items, open: PS.open, draft: PS.draft } : { items: [], error: r.error || "?" };
+    drawTab();
+  }
+  // deux clics pour tout ce qui change quelque chose ; « isTrusted » : seul un vrai clic de ta part compte
+  function sure(label, ask, run, cls) {
+    let armed = 0;
+    const b = el("button", { type: "button", class: cls || "btn" }, label);
+    b.addEventListener("click", async (e) => {
+      if (!e.isTrusted) return;
+      if (ask && !armed) { b.replaceChildren(ask); armed = setTimeout(() => { armed = 0; b.replaceChildren(label); }, 5000); return; }
+      clearTimeout(armed); armed = 0; b.disabled = true;
+      const r = await run();
+      b.disabled = false; b.replaceChildren(label);
+      if (r && !r.ok) toast(r.error || t("Roblox a refusé ce changement."));
+    });
+    return b;
+  }
+  function manage(x) {
+    const o = PS.open;
+    if (!o.data) return el("div", { class: "note" }, o.error || t("Chargement…"));
+    const d = o.data, name = el("input", { type: "text", maxlength: 50, value: d.name, "aria-label": t("Nom du serveur"), style: "padding:8px 12px;border-radius:10px;border:1px solid #3a3d40;background:transparent;color:inherit;font:inherit" });
+    const reload = async () => { await openPrivate(x, true); await loadPrivate(); };
+    const set = async (patch) => { const r = await send(Object.assign({ type: "act:ps-set", id: x.id }, patch)); if (r.ok) await reload(); return r; };
+    return el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;align-items:center" }, name,
+      sure(t("Renommer"), null, () => set({ name: name.value })),
+      d.link ? el("button", { type: "button", class: "btn", onclick: () => { navigator.clipboard.writeText(d.link).then(() => toast(t("Lien copié ✓")), () => {}); } }, t("Copier le lien")) : false,
+      sure(d.link ? t("Nouveau lien") : t("Créer un lien"), d.link ? t("L'ancien lien ne marchera plus : confirmer ?") : null, () => set({ newLink: true })),
+      sure(d.friends ? t("Amis autorisés ✓") : t("Autoriser mes amis"), null, () => set({ friends: !d.friends })),
+      sure(d.active ? t("Désactiver") : t("Activer"), d.active ? t("Confirmer la désactivation ?") : null, () => set({ active: !d.active })));
+  }
+  async function openPrivate(x, keep) {
+    if (!keep && PS.open && PS.open.id === x.id) { PS.open = null; return drawTab(); }
+    PS.open = { id: x.id, data: keep && PS.open ? PS.open.data : null };
+    drawTab();
+    const r = await send({ type: "act:ps-get", id: x.id });
+    if (!PS.open || PS.open.id !== x.id) return;
+    if (r.ok) PS.open.data = r; else PS.open.error = r.error || t("Roblox a refusé ce changement.");
+    drawTab();
+  }
+  function privateCard() {
+    if (!PS) { PS = { loading: true }; loadPrivate(); }
+    const m = meta(), canCreate = !!m && m.dataset.canCreateServer === "True", price = m ? Number(m.dataset.privateServerPrice) || 0 : 0;
+    const name = el("input", { type: "text", maxlength: 50, value: PS.draft || "", oninput: (e) => { PS.draft = e.target.value; }, placeholder: t("Nom du serveur"), "aria-label": t("Nom du serveur"), style: "padding:8px 12px;border-radius:10px;border:1px solid #3a3d40;background:transparent;color:inherit;font:inherit" });
+    const robux = (s) => window.RSIcons.robux(s);
+    const create = canCreate ? el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px" }, name,
+      sure(price ? robux(t("Créer") + " · R$ " + price.toLocaleString() + " " + t("par mois")) : t("Créer (gratuit)"), price ? robux(t("Confirmer") + " : R$ " + price.toLocaleString() + " " + t("par mois")) : null, async () => {
+        if (!name.value.trim()) return { ok: false, error: t("Donne un nom au serveur.") };
+        const r = await send({ type: "act:ps-create", id: G.u, name: name.value, price });
+        if (r.ok) await loadPrivate();
+        return r;
+      }, "btn go")) : false;
+    const items = (PS.items || []).map((x) => el("div", { style: "border-top:1px solid #3a3d40;padding:10px 0;display:flex;flex-direction:column;gap:8px" },
+      el("div", { style: "display:flex;gap:10px;align-items:center;flex-wrap:wrap" }, el("b", {}, x.name), el("small", {}, x.owner), el("small", {}, x.n + " / " + x.max), el("span", { style: "flex:1" }),
+        x.ownerId === PS.me ? el("button", { type: "button", class: "btn", onclick: () => openPrivate(x) }, t("Gérer")) : false,
+        x.code ? el("button", { type: "button", class: "btn go", onclick: () => joinPrivate(x.code) }, t("Rejoindre")) : false),
+      PS.open && PS.open.id === x.id ? manage(x) : false));
+    return el("div", { class: "card sec" }, el("h3", {}, t("Serveurs privés"), PS.items ? el("small", {}, PS.items.length) : false), create,
+      PS.error ? el("div", { class: "note" }, t("Impossible de charger les serveurs : ") + PS.error)
+        : PS.loading ? el("div", { class: "note" }, t("Chargement…"))
+          : items.length ? el("div", {}, items) : el("div", { class: "note" }, canCreate ? t("Tu n'as pas encore de serveur privé ici.") : t("Ce jeu ne propose pas de serveurs privés.")));
   }
 
   function drawTab() {
@@ -437,7 +524,7 @@
     moreAsked = true;
     const r = await send({ type: "game:more", universeId: u });
     if (!r.ok) return;
-    const next = { passes: r.passes, badges: r.badges, recs: r.recs };
+    const next = { passes: r.passes, badges: r.badges, recs: r.recs, events: r.events || [] };
     const same = JSON.stringify(next) === JSON.stringify(MORE);
     MORE = next;
     if (!same && tab !== "servers") drawTab();
@@ -480,8 +567,7 @@
     ui.toast = el("div", { class: "toast", role: "status", hidden: true });
     root.append(el("style", {}, CSS), ui.wrap = el("div", { class: "wrap" }, ui.ban,
       el("div", { class: "card hero" }, ui.media, el("div", { class: "side" }, ui.title, ui.by, el("div", { class: "playrow" }, ui.play), ui.ratio, ui.acts)),
-      ui.stats, ui.friends, ui.tabs, ui.body,
-      el("div", { class: "foot" }, el("button", { type: "button", class: "btn", onclick: () => toRoblox() }, t("Page Roblox complète (événements, serveurs privés)")))),
+      ui.stats, ui.friends, ui.tabs, ui.body),
       ui.toast);
   }
 
@@ -539,7 +625,7 @@
     mo.observe(html, { childList: true, subtree: true });
     document.addEventListener("DOMContentLoaded", () => { try { tick(); } catch (e) {} }, { once: true });
     window.addEventListener("hashchange", () => { if (location.hash in HASH && HASH[location.hash] !== tab) { tab = HASH[location.hash]; drawTab(); } });
-    window.addEventListener("message", (e) => { if (e.source === window && e.data && e.data.rsuiviJoinFailed != null && ui.toast) toast(t("Impossible de lancer Roblox depuis cette page : utilise « Page Roblox complète ».")); });
+    window.addEventListener("message", (e) => { if (e.source === window && e.data && e.data.rsuiviJoinFailed != null && ui.toast) toast(t("Impossible de lancer Roblox depuis cette page.")); });
     chrome.storage.local.get("rsGames").then((r) => { store = r.rsGames || {}; saved = { c: store[PID] || null }; tick(); }, () => { saved = { c: null }; tick(); });
   }
 })();

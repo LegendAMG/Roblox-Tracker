@@ -15,6 +15,13 @@ window.addEventListener("message", (e) => {
     if (Number.isSafeInteger(srv.place) && srv.place > 0 && typeof srv.id === "string" && /^[0-9a-f-]{36}$/i.test(srv.id)) rsuiviLaunch("joinGameInstance", [srv.place, srv.id], srv.place);
     return;
   }
+  // serveur privé : code d'accès (depuis la liste) ou code d'un lien d'invitation
+  const priv = e.data && e.data.rsuiviPrivate;
+  if (priv) {
+    const ok = (v) => typeof v === "string" && /^[\w-]{6,100}$/.test(v);
+    if (Number.isSafeInteger(priv.place) && priv.place > 0 && (ok(priv.code) || ok(priv.link))) rsuiviLaunch("joinPrivateGame", [priv.place, ok(priv.code) ? priv.code : null, ok(priv.link) ? priv.link : null], priv.place);
+    return;
+  }
   const place = e.data && e.data.rsuiviPlay;
   if (Number.isSafeInteger(place) && place > 0) { rsuiviLaunch("joinMultiplayerGame", [place], place); return; }
   const chat = e.data && e.data.rsuiviChat;
