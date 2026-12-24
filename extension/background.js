@@ -2355,7 +2355,7 @@ async function actGroup(me, id, msg) {
   if (t.startsWith("act:forum-")) {
     const F = G + "/forums/" + uuid(msg.cat);
     if (t === "act:forum-posts") {
-      const d = await api(F + "/posts?includeCommentCount=true&limit=20&sortOrder=Desc" + cur);
+      const d = await api(F + "/posts?includeCommentCount=true&limit=25&sortOrder=Desc" + cur);
       const list = d.data || [], rows = await forumRows(list.map((p) => Object.assign({}, p.firstComment, { createdBy: (p.firstComment && p.firstComment.createdBy) || p.createdBy, createdAt: p.createdAt })));
       return { next: d.nextPageCursor || "", items: list.map((p, i) => Object.assign(rows[i], { id: p.id, title: p.name || p.nameToDisplay || "", comments: p.commentCount || 0, pinned: !!p.isPinned, locked: !!p.isLocked })) };
     }
