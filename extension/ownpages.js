@@ -94,6 +94,7 @@
     .c b{display:block;padding:8px 9px 0;font-size:13px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .c small{display:block;padding:2px 9px 0;font-size:12px;color:var(--rs-mut,#9a9c9e);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .c small.p{color:var(--rs-fg,#f2f4f5);font-weight:800}
+    .since{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:0 0 12px}.since[hidden]{display:none}
     .side{display:flex;gap:16px;align-items:flex-start}
     .menu{flex:none;width:190px;display:flex;flex-direction:column;gap:4px;position:sticky;top:56px}
     .menu button{all:unset;cursor:pointer;padding:9px 12px;border-radius:10px;font-weight:700}
@@ -134,7 +135,27 @@
     el("span", { class: "im" }, okImg(img) ? el("img", { src: img, alt: "", loading: "lazy", decoding: "async" }) : false, o && o.tag ? el("em", {}, o.tag) : false, o && o.limited ? el("span", { class: "lim" }, window.RSBadges.limited(o.unique)) : false),
     el("b", { title: name }, name, o && o.badges),
     o && o.price != null ? el("small", { class: "p" }, o.price) : false,
-    sub ? el("small", {}, sub) : false), href, img, name, sub);
+    sub ? el("small", {}, sub) : false,
+    [].concat((o && o.extra) || []).map((x) => el("small", { title: x }, x))), href, img, name, sub);
+  // « Depuis quand je suis dedans ? » : proposé tant qu'une communauté n'a pas sa date ; deux clics, le second lance
+  function sinceBox(after) {
+    const note = el("div", { class: "note", role: "status" });
+    const btn = el("button", { class: "b", type: "button", onclick: async (e) => {
+      if (!e.isTrusted) return;
+      if (btn.dataset.ok !== "1") {
+        btn.dataset.ok = "1"; btn.textContent = t("Confirmer ?"); note.className = "note";
+        note.textContent = t("Roblox ne donne cette date qu'à une « clé API ». Le bouton en crée une temporaire sur ton compte (lecture seule), lit les dates, puis la supprime.");
+        return;
+      }
+      btn.disabled = true; btn.textContent = t("Lecture des dates…");
+      const r = await send({ type: "act:since" });
+      btn.disabled = false; btn.dataset.ok = ""; btn.textContent = t("Depuis quand je suis dedans ?");
+      note.className = "note" + (r.ok ? "" : " err"); note.textContent = r.ok ? "" : r.error || t("Roblox a refusé ce changement.");
+      if (r.ok) after();
+    } }, t("Depuis quand je suis dedans ?"));
+    const node = el("div", { class: "since", hidden: true }, btn, note);
+    return { node, show: (groups) => { node.hidden = !groups.some((g) => g.since === undefined || g.since === null); } };
+  }
   const skeleton = (n) => el("div", { class: "grid" }, Array.from({ length: n }, () => el("div", { class: "sk" })));
   const empty = (text, retry) => el("div", { class: "empty" }, text, retry ? el("div", {}, el("button", { class: "b", type: "button", onclick: retry }, t("Réessayer"))) : false);
   const why = (r) => (r && r.error && r.error !== "extension" ? " (" + r.error + ")" : "");
@@ -404,14 +425,16 @@
   // ---------- Communautés ----------
   function communities() {
     let data = null, filter = "";
+    const since = sinceBox(() => load());
     const find = el("input", { class: "q", type: "search", placeholder: t("Filtrer mes communautés") });
     const grid = el("div", { class: "grid" }), foot = el("div");
     body.replaceChildren(el("div", { class: "hd" }, el("h1", {}, t("Communautés")), find, el("span", { class: "sp" }),
       el("button", { class: "b", type: "button", onclick: () => window.RSGroups && window.RSGroups.open() }, t("Quitter plusieurs communautés")),
-      el("a", { class: "b", href: "/search/communities?keyword=" }, t("Découvrir d'autres communautés"))), grid, foot);
+      el("a", { class: "b", href: "/search/communities?keyword=" }, t("Découvrir d'autres communautés"))), since.node, grid, foot);
     function paint() {
       const list = data.groups.filter((g) => !filter || g.n.toLowerCase().includes(filter));
-      grid.replaceChildren(...list.map((g) => card("/communities/" + g.id + "/" + slug(g.n), g.i, g.n, num(g.m) + " " + t("membres"), { price: g.role, badges: [g.v ? window.RSBadges.one("verified") : false, g.own ? window.RSBadges.one("owner") : false] })));
+      since.show(data.groups);
+      grid.replaceChildren(...list.map((g) => card("/communities/" + g.id + "/" + slug(g.n), g.i, g.n, num(g.m) + " " + t("membres"), { extra: g.since ? [window.RS.since(g.since, true), new Date(g.since).toLocaleDateString(window.RS.locale())] : g.since === 0 ? t("Date d'arrivée cachée") : "", price: g.role, badges: [g.v ? window.RSBadges.one("verified") : false, g.own ? window.RSBadges.one("owner") : false] })));
       foot.replaceChildren(list.length ? "" : empty(data.groups.length ? t("Aucune communauté de ce nom.") : t("Aucune communauté.")));
       drawn = true;
     }
@@ -474,7 +497,7 @@
       addEventListener("load", () => setTimeout(() => keepClear.disconnect(), 3000), { once: true });
     }
     document.title = t(TITLES[KIND]) + " - Roblox";
-    const ctx = { uid, host, body, send, el, okImg, empty, why, recall, remember, whenNear, card, num, slug, orig: origUrl(), done: () => { drawn = true; } };
+    const ctx = { uid, host, body, send, el, okImg, empty, why, recall, remember, whenNear, card, num, slug, sinceBox, orig: origUrl(), done: () => { drawn = true; } };
     const avatar = () => window.RSOwnAvatar(ctx);
     ({ charts, catalog, inv: inventory, comms: communities, avatar,
       item: () => window.RSOwnItem.item(ctx, ID, BUNDLE), group: () => window.RSOwnItem.group(ctx, ID), search: () => window.RSOwnItem.search(ctx, ID, (low.get("keyword") || "").slice(0, 50)),

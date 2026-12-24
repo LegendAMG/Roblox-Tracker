@@ -40,6 +40,17 @@ var RS = {
     } catch (e) { return "en"; }
   },
   locale() { return this.lang() === "fr" ? "fr-FR" : "en-US"; },
+  // « Depuis 2 ans 3 mois » à partir d'une date d'arrivée ; « short » : sans la date exacte
+  since(ms, short) {
+    const fr = this.lang() === "fr", a = new Date(ms), b = new Date();
+    const months = (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth() - (b.getDate() < a.getDate() ? 1 : 0);
+    const days = Math.max(0, Math.floor((b - a) / 86400000)), y = Math.floor(months / 12), m = months % 12;
+    const n = (k, one, many) => k + " " + (k > 1 ? many : one);
+    const year = (k) => n(k, fr ? "an" : "year", fr ? "ans" : "years"), month = (k) => n(k, fr ? "mois" : "month", fr ? "mois" : "months");
+    const span = y > 0 ? year(y) + (m ? " " + month(m) : "") : months > 0 ? month(months) : days > 0 ? n(days, fr ? "jour" : "day", fr ? "jours" : "days") : "";
+    const head = span ? (fr ? "Depuis " + span : "Member for " + span) : fr ? "Depuis aujourd'hui" : "Joined today";
+    return short ? head : head + " · " + a.toLocaleDateString(this.locale());
+  },
   // le réglage « Traduction en français » : textes de l'extension en français + icône pour traduire les bios
   translationOn(opts) { return opts && typeof opts.french === "boolean" ? opts.french : this.browserFrench(); },
 };
@@ -898,6 +909,10 @@ var RS_EN = {
   "Défilement fluide avec RoPro": "Smooth scrolling with RoPro",
   "Rend le fond d'un thème RoPro transparent pendant que tu défiles (il revient en fondu) : le défilement passe d'environ 80 à plus de 130 images par seconde.": "Makes a RoPro theme background transparent while you scroll (it fades back in): scrolling goes from about 80 to over 130 frames per second.",
   "Confirmer ?": "Confirm?",
+    "Depuis quand je suis dedans ?": "How long have I been in?",
+    "Lecture des dates…": "Reading the dates…",
+    "Date d'arrivée cachée": "Join date hidden",
+    "Roblox ne donne cette date qu'à une « clé API ». Le bouton en crée une temporaire sur ton compte (lecture seule), lit les dates, puis la supprime.": "Roblox only gives this date to an \"API key\". The button creates a temporary one on your account (read only), reads the dates, then deletes it.",
   "Aucun objet échangeable.": "No tradable item.",
   "Choisis de 1 à 4 objets de chaque côté.": "Pick 1 to 4 items on each side.",
   "Confirmer l'envoi ?": "Confirm sending?",

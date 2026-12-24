@@ -2028,7 +2028,11 @@ async function pgCommunities(uid) {
   const rows = (d.data || []).filter((x) => x.group);
   const icons = await iconsFor("groups/icons", "groupIds", rows.map((x) => x.group.id), "150x150");
   const main = prim && prim.group && prim.group.id ? prim.group.id : 0;
-  return { groups: rows.map((x) => ({ id: x.group.id, n: x.group.name || "", m: x.group.memberCount || 0, v: !!x.group.hasVerifiedBadge, role: (x.role && x.role.name) || "", own: !!(x.role && x.role.rank === 255), main: x.group.id === main, i: icons[x.group.id] || "" })) };
+  // dates d'arrivée déjà lues ; une communauté quittée est oubliée (si tu y reviens, la date change)
+  const all = (await chrome.storage.local.get("joinDates")).joinDates || {}, dates = all[uid] || {};
+  const here = new Set(rows.map((x) => String(x.group.id))), gone = Object.keys(dates).filter((g) => !here.has(g));
+  if (gone.length && rows.length) { for (const g of gone) delete dates[g]; await chrome.storage.local.set({ joinDates: all }); }
+  return { groups: rows.map((x) => ({ since: dates[x.group.id], id: x.group.id, n: x.group.name || "", m: x.group.memberCount || 0, v: !!x.group.hasVerifiedBadge, role: (x.role && x.role.name) || "", own: !!(x.role && x.role.rank === 255), main: x.group.id === main, i: icons[x.group.id] || "" })) };
 }
 
 // ---------- fiche d'un objet, page d'une communauté, recherche ----------
@@ -2265,6 +2269,7 @@ async function actBuy(me, id, msg) {
 async function actHandle(msg) {
   const me = await getMe();
   if (!me) throw new Error(L("non connecté", "not signed in"));
+  if (msg.type === "act:since") return together("since:" + me.id, () => actSince(me.id));
   // « me prévenir » d'un événement : son numéro dépasse ce qu'un nombre sait garder, il reste en texte
   if (msg.type === "act:rsvp") {
     if (!/^[0-9]{1,24}$/.test(String(msg.id))) throw new Error("bad request");
@@ -2451,6 +2456,87 @@ async function actTradeSend(me, id, msg) {
   return {};
 }
 // Roblox demande parfois un captcha ou un code : seule sa propre fenêtre peut l'afficher
+// ---------- depuis quand tu es dans chacune de tes communautés ----------
+// Roblox ne donne cette date qu'à une « clé API ». On en crée une temporaire (lecture seule), on lit les
+// dates, puis on la supprime : rien ne reste sur le compte. Seulement sur ton clic.
+const KEYS = "https://apis.roblox.com/cloud-authentication/v1";
+const KEY_NAME = "Roblox Tracker (temporaire)";
+let keyRule = null;
+function asRobloxSite() {
+  if (!keyRule) {
+    keyRule = chrome.declarativeNetRequest.updateSessionRules({
+      removeRuleIds: [2],
+      addRules: [{
+        id: 2, priority: 1,
+        action: { type: "modifyHeaders", requestHeaders: [
+          { header: "origin", operation: "set", value: "https://www.roblox.com" },
+          { header: "referer", operation: "set", value: "https://www.roblox.com/" },
+        ] },
+        condition: { urlFilter: "||apis.roblox.com/cloud-authentication/", resourceTypes: ["xmlhttprequest"], initiatorDomains: [chrome.runtime.id], tabIds: [chrome.tabs.TAB_ID_NONE] },
+      }],
+    }).catch((e) => { keyRule = null; throw e; });
+  }
+  return keyRule;
+}
+const keyDrop = (id) => api(`${KEYS}/apiKey/${encodeURIComponent(id)}`, { method: "DELETE" });
+// date d'arrivée dans une communauté : un nombre, 0 si Roblox la cache
+async function readSince(gid, uid, secret) {
+  const url = `https://apis.roblox.com/cloud/v2/groups/${gid}/memberships?maxPageSize=10&filter=${encodeURIComponent(`user == 'users/${uid}'`)}`;
+  let last = "";
+  for (let i = 0; i < 6; i++) {
+    const res = await fetch(url, { headers: { Accept: "application/json", "x-api-key": secret }, credentials: "omit", signal: AbortSignal.timeout(12000) });
+    const d = await res.json().catch(() => null);
+    if (res.ok) { const m = ((d && d.groupMemberships) || [])[0]; return (m && Date.parse(m.createTime)) || 0; }
+    last = "HTTP " + res.status + " " + String((d && ((d.errors && d.errors[0] && d.errors[0].message) || d.message)) || "").slice(0, 120);
+    // une clé toute neuve met quelques secondes à être acceptée ; 429 : Roblox demande de ralentir
+    const fresh = res.status === 401 || (res.status === 403 && /authentication|api key/i.test(last));
+    if (!fresh && res.status !== 429) break;
+    await new Promise((ok) => setTimeout(ok, res.status === 429 ? Math.min(Number(res.headers.get("retry-after")) || 5, 30) * 1000 : 1500));
+  }
+  const e = new Error(last);
+  e.hidden = /^HTTP (403|404)/.test(last) && !/authentication|api key/i.test(last);
+  throw e;
+}
+async function actSince(uid) {
+  const [stored, mine] = await Promise.all([
+    chrome.storage.local.get(["joinDates", "sinceKey"]),
+    api(`https://groups.roblox.com/v1/users/${uid}/groups/roles`),
+  ]);
+  const all = stored.joinDates || {}, dates = Object.assign({}, all[uid]);
+  const todo = (mine.data || []).filter((x) => x.group).map((x) => x.group.id).filter((g) => dates[g] === undefined);
+  if (!todo.length && !stored.sinceKey) return { read: 0 };
+  await asRobloxSite();
+  // une clé restée d'une fois précédente (Chrome fermé en plein milieu…) est supprimée d'abord
+  if (stored.sinceKey) { try { await keyDrop(stored.sinceKey); } catch (e) { if (e.status !== 404 && e.status !== 400) throw e; } await chrome.storage.local.remove("sinceKey"); }
+  if (!todo.length) return { read: 0 };
+  const made = await api(`${KEYS}/apiKey`, { method: "POST", body: JSON.stringify({ cloudAuthUserConfiguredProperties: {
+    name: KEY_NAME, description: "Temporaire : dates d'arrivée dans tes communautés. Supprimée aussitôt après.",
+    isEnabled: true, allowedCidrs: ["0.0.0.0/0"], scopes: [{ scopeType: "user.inventory-item", targetParts: ["*"], operations: ["read"] }],
+  } }) });
+  const kid = made && made.cloudAuthInfo && made.cloudAuthInfo.id, secret = made && made.apikeySecret;
+  if (kid) await chrome.storage.local.set({ sinceKey: kid });
+  let read = 0, hidden = 0, fail = "", left = false;
+  try {
+    if (!kid || !secret) throw new Error(L("Roblox n'a pas donné de clé.", "Roblox didn't return a key."));
+    for (const g of todo) {
+      try { dates[g] = await readSince(g, uid, secret); read++; }
+      catch (e) {
+        fail = e.message;
+        if (e.hidden) hidden++; else if (!read) break;
+        if (e.hidden) dates[g] = 0;
+      }
+    }
+  } finally {
+    if (kid) { try { await keyDrop(kid); await chrome.storage.local.remove("sinceKey"); } catch (e) { left = true; } }
+  }
+  if (left) throw new Error(L("La clé « " + KEY_NAME + " » n'a pas pu être supprimée : supprime-la sur create.roblox.com/dashboard/credentials.", "The \"" + KEY_NAME + "\" key couldn't be deleted: delete it at create.roblox.com/dashboard/credentials."));
+  // rien de lu du tout : on le dit, et on ne note pas « caché » partout
+  if (!read) throw new Error(L("Roblox a refusé la lecture des dates", "Roblox refused to read the dates") + (fail ? " (" + fail + ")" : "") + ".");
+  if (read >= 3 && !todo.some((g) => dates[g] > 0)) throw new Error(L("Roblox n'a donné aucune date.", "Roblox didn't give any date."));
+  await chrome.storage.local.set({ joinDates: Object.assign({}, all, { [uid]: dates }) });
+  return { read };
+}
+
 function actError(e) {
   if (e.challenge) return L("Roblox demande une vérification (captcha ou code) pour cette action : fais-la dans l'application Roblox.", "Roblox asks for a verification (captcha or code) for this action: do it in the Roblox app.");
   if (e.name === "TimeoutError") return L("Pas de réponse de Roblox. Vérifie avant de réessayer : l'action est peut-être passée.", "No answer from Roblox. Check before retrying: the action may have gone through.");

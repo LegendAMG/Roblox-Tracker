@@ -172,19 +172,23 @@
     const base = "/communities/" + id + "/" + (location.pathname.split("/")[3] || "x");
     // tes communautés sur le côté : « Communautés » chez Roblox ouvre directement l'une d'elles
     const find = el("input", { class: "q", type: "search", placeholder: t("Filtrer mes communautés") }), links = el("div", { class: "gl-list", style: "display:contents" });
-    let mine = [];
+    let mine = [], joined = 0;
+    const since = ctx.sinceBox(() => loadMine());
     const row = (g) => el("a", { href: "/communities/" + g.id + "/" + slug(g.n), class: g.id === id ? "on" : false, title: g.n },
       okImg(g.i) ? el("img", { src: g.i, alt: "", loading: "lazy" }) : el("i"),
-      el("span", {}, el("b", {}, g.n, g.v ? window.RSBadges.one("verified") : false, g.own ? window.RSBadges.one("owner") : false), el("small", {}, short(g.m || 0) + " " + t("membres") + (g.own ? " · " + t("Propriétaire") : ""))));
+      el("span", {}, el("b", {}, g.n, g.v ? window.RSBadges.one("verified") : false, g.own ? window.RSBadges.one("owner") : false), el("small", {}, short(g.m || 0) + " " + t("membres") + (g.own ? " · " + t("Propriétaire") : "")), g.since ? el("small", { title: window.RS.since(g.since) }, window.RS.since(g.since, true)) : false));
     function list() {
       const word = find.value.trim().toLowerCase();
       const all = mine.filter((g) => !word || g.n.toLowerCase().includes(word));
       const main = all.filter((g) => g.main), rest = all.filter((g) => !g.main).sort((x, y) => (y.own - x.own) || x.n.localeCompare(y.n));
       links.replaceChildren(...(main.length ? [el("h4", {}, t("Principale")), ...main.map(row)] : []), ...(rest.length ? [el("h4", {}, t("Mes communautés")), ...rest.map(row)] : []));
       side.hidden = !mine.length;
+      since.show(mine);
+      const here = mine.find((g) => g.id === id), at = (here && here.since) || 0;
+      if (at !== joined) { joined = at; if (data) paint(); }
     }
     find.addEventListener("input", list);
-    side.append(el("h3", {}, t("Communautés")), find, links,
+    side.append(el("h3", {}, t("Communautés")), find, since.node, links,
       el("a", { class: "b", href: "/communities/create" }, t("Créer une communauté")),
       el("button", { class: "b", type: "button", onclick: () => window.RSGroups && window.RSGroups.open() }, t("Quitter plusieurs communautés")),
       el("a", { href: "/search/communities?keyword=" }, el("span", {}, t("Découvrir d'autres communautés"))));
@@ -316,7 +320,7 @@
         el("div", { class: "gh" }, okImg(x.i) ? el("img", { src: x.i, alt: "" }) : false,
           el("div", {}, el("h1", {}, x.n, x.verified ? window.RSBadges.one("verified", "0.75em") : false, x.rank === 255 ? window.RSBadges.one("owner", "0.75em") : false),
             el("div", { class: "by" }, x.ownerId ? [t("Par") + " ", el("a", { href: "/users/" + x.ownerId + "/profile" }, x.owner)] : ""),
-            el("div", { class: "tags" }, el("span", { class: "tag" }, num(x.members) + " " + t("membres")), el("span", { class: "tag" }, x.open ? t("Ouverte à tous") : t("Sur demande")), x.role ? el("span", { class: "tag" }, x.role) : false)),
+            el("div", { class: "tags" }, el("span", { class: "tag" }, num(x.members) + " " + t("membres")), el("span", { class: "tag" }, x.open ? t("Ouverte à tous") : t("Sur demande")), x.role ? el("span", { class: "tag" }, x.role) : false, x.role && joined ? el("span", { class: "tag" }, window.RS.since(joined)) : false)),
           x.role ? false : el("button", { class: "b buy", type: "button", onclick: async (e) => { if (!e.isTrusted) return; const b = e.currentTarget; b.disabled = true; b.textContent = t("Envoi…"); const r = await send({ type: "act:join", id }); if (r.ok) { menuNote = ""; b.textContent = x.open ? t("Communauté rejointe ✓") : t("Demande envoyée ✓"); setTimeout(load, 1200); } else { menuNote = r.error || t("Roblox a refusé ce changement."); paint(); } } }, t("Rejoindre")),
           groupMenu()),
         menuNote ? el("div", { class: "note err", role: "status" }, menuNote) : "",
