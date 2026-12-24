@@ -222,12 +222,29 @@
     setTimeout(() => input.focus(), 0);
     return el("div", { class: "acts" }, input, save, el("button", { class: "b", type: "button", onclick: () => { P.renaming = false; drawHero(); } }, t("Annuler")));
   }
+  // pseudo affiché : Roblox n'accepte qu'un changement tous les 7 jours
+  function nameForm() {
+    const input = el("input", { class: "alias", type: "text", maxlength: 20, value: P.user.display || "", placeholder: t("Nouveau pseudo affiché"), "aria-label": t("Nouveau pseudo affiché") });
+    const save = el("button", { class: "b", type: "button", onclick: async (e) => {
+      if (!e.isTrusted) return;
+      const btn = e.currentTarget, value = input.value.trim();
+      if (!value || value === P.user.display) return;
+      btn.disabled = true;
+      const r = await send({ type: "act:name", id: UID, name: value });
+      if (r.ok) { P.user.display = value; P.naming = false; note(t("Pseudo affiché changé."), "ok"); persist(); drawHero(); }
+      else { btn.disabled = false; note(r.error || t("Roblox a refusé ce changement."), "err"); }
+    } }, t("Enregistrer"));
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") save.click(); });
+    setTimeout(() => input.focus(), 0);
+    return el("div", { class: "acts" }, input, save, el("button", { class: "b", type: "button", onclick: () => { P.naming = false; drawHero(); } }, t("Annuler")), el("small", {}, t("Un seul changement tous les 7 jours.")));
+  }
   function drawHero() {
     const u = P.user, st = statusOf(P.pres), isMe = P.me && P.me === UID, other = !isMe && P.me;
     const copy = (text, done) => () => { navigator.clipboard.writeText(text).then(() => note(done, "ok"), () => {}); };
     // les mêmes actions que le « ⋯ » de Roblox
     const menu = el("div", { class: "menu", hidden: true },
-      other ? el("a", { href: origUrl() }, t("Envoyer des Robux") + " ↗") : false,
+      // Roblox lui-même ne le fait pas sur son site : ce lien ouvre son application sur l'écran d'envoi
+      other ? el("button", { type: "button", onclick: (e) => { if (e.isTrusted) location.assign("roblox://navigation/currency_transfer?direction=send&userid=" + UID + "&transferorigination=profile"); } }, t("Envoyer des Robux (application)")) : false,
       other && P.isFriend ? el("button", { type: "button", onclick: () => { P.renaming = true; drawHero(); } }, t("Renommer (surnom)")) : false,
       el("a", { href: "/users/" + UID + "/inventory" }, t("Inventaire")),
       el("a", { href: "/users/" + UID + "/favorites" }, t("Favoris")),
@@ -247,10 +264,16 @@
         : el("button", { class: "b red", type: "button", onclick: (e) => act("friend", e.currentTarget, false) }, t("Ajouter en ami")));
       b.push(el("button", { class: "b", type: "button", onclick: (e) => act(P.isFollowing ? "unfollow" : "follow", e.currentTarget, false) }, P.isFollowing ? t("Ne plus suivre") : t("Suivre")));
       if (P.isFriend) b.push(el("button", { class: "b", type: "button", onclick: () => window.postMessage({ rsuiviChat: UID }, location.origin) }, t("Discuter")));
-      b.push(el("a", { class: "b", href: origUrl(), title: t("Se fait sur la page de Roblox") }, t("Ami de confiance") + " ↗"));
+      b.push(el("button", { class: "b", type: "button", onclick: async (e) => {
+        if (!e.isTrusted) return;
+        const btn = e.currentTarget; btn.disabled = true;
+        const r = await send({ type: "act:trust", id: UID });
+        if (r.ok) { btn.textContent = t("Demande envoyée"); note(t("Demande d'ami de confiance envoyée."), "ok"); }
+        else { btn.disabled = false; note(r.error || t("Action refusée par Roblox. Essaie sur sa page."), "err"); }
+      } }, t("Ami de confiance")));
     }
-    if (isMe) b.push(el("a", { class: "b", href: origUrl(), title: t("Se fait sur la page de Roblox") }, t("Modifier le thème") + " ↗"));
-    if (isMe) b.push(el("a", { class: "b", href: "/users/profile/edit" }, t("Modifier le profil")), el("a", { class: "b", href: "/my/avatar" }, t("Modifier l'avatar")));
+    if (isMe) b.push(el("button", { class: "b", type: "button", onclick: () => { P.naming = !P.naming; drawHero(); } }, t("Changer de pseudo affiché")));
+    if (isMe) b.push(el("a", { class: "b", href: "/my/avatar" }, t("Modifier l'avatar")));
     b.push(more);
     ui.hero.replaceChildren(el("div", { class: "hero" },
       el("div", { class: "ban" + (okImg(P.bg) ? " hasbg" : ""), style: okImg(P.bg) ? "background-image:url(\"" + P.bg + "\")" : "" },
@@ -265,7 +288,7 @@
           P.blocked ? el("span", { class: "ban2" }, t("Joueur bloqué")) : false,
           st.text ? el("div", { class: "stt " + st.cls }, st.text) : false,
           u.banned ? el("span", { class: "ban2" }, t("Compte banni")) : false),
-        P.renaming ? aliasForm() : el("div", { class: "acts" }, b, menu))));
+        P.renaming ? aliasForm() : P.naming && isMe ? nameForm() : el("div", { class: "acts" }, b, menu))));
     document.title = u.display + " - Roblox";
   }
   const draw = () => { if (!P || !P.user) return; drawHero(); };

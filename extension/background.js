@@ -104,6 +104,7 @@ async function api(url, opts = {}, retry = true) {
   if (!res.ok) {
     const e = new Error("HTTP " + res.status + " " + url);
     e.status = res.status;
+    e.challenge = res.headers.get("rblx-challenge-type") || "";
     // ce que Roblox répond pour expliquer le refus (utile pour les réglages) : jamais le contenu de la demande
     try {
       const d = JSON.parse(await res.text());
@@ -2088,7 +2089,7 @@ async function pgShop(msg) {
     return {
       price: pts(rd && rd.priceDataPoints), volume: pts(rd && rd.volumeDataPoints), average: (rd && rd.recentAveragePrice) || 0,
       sold: Number(info.assetStock) || 0, original: typeof info.price === "number" ? info.price : null,
-      sellers: ((rs && rs.data) || []).filter((x) => x.seller).map((x) => ({ price: x.price || 0, serial: x.serialNumber || 0, id: x.seller.sellerId || 0, n: x.seller.name || "", group: x.seller.sellerType === "Group", verified: !!x.seller.hasVerifiedBadge })),
+      sellers: ((rs && rs.data) || []).filter((x) => x.seller).map((x) => ({ price: x.price || 0, serial: x.serialNumber || 0, instance: x.collectibleItemInstanceId || "", id: x.seller.sellerId || 0, n: x.seller.name || "", group: x.seller.sellerType === "Group", verified: !!x.seller.hasVerifiedBadge })),
     };
   }
   if (msg.type === "page:recs") {
@@ -2195,6 +2196,86 @@ async function pgGroupAct(id, act) {
   else if (act === "leave") await api(`${G}/groups/${id}/users/${me.id}`, { method: "DELETE" });
   else throw new Error("bad request");
   return {};
+}
+// ---------- actions faites depuis nos pages (chacune seulement sur un clic) ----------
+async function actBuy(me, id, msg) {
+  const price = Number(msg.price);
+  if (!(Number.isSafeInteger(price) && price >= 0)) throw new Error("bad request");
+  const changed = () => new Error(L("Le prix a changé : recharge la page avant d'acheter.", "The price changed: reload the page before buying."));
+  const unsold = () => new Error(L("Cet objet n'est plus en vente.", "This item is no longer on sale."));
+  // réponse sans « purchased » : on ne sait pas, donc on ne dit ni « acheté » ni « refusé »
+  const done = (r) => {
+    if (r && r.purchased) return {};
+    if (!r || r.purchased !== false) throw new Error(L("Réponse inattendue de Roblox. Vérifie ton inventaire avant de réessayer.", "Unexpected answer from Roblox. Check your inventory before retrying."));
+    throw new Error(r.errorMessage || r.errorMsg || r.reason || L("Roblox a refusé l'achat.", "Roblox refused the purchase."));
+  };
+  const post = (url, body) => api(url, { method: "POST", body: JSON.stringify(body) });
+  // ancien circuit : un produit, un vendeur
+  const product = async (productId, sellPrice, seller) => {
+    if (sellPrice !== price) throw changed();
+    if (!productId) throw unsold();
+    return done(await post(`https://economy.roblox.com/v1/purchases/products/${productId}`, { expectedCurrency: 1, expectedPrice: price, expectedSellerId: seller }));
+  };
+  // objets « collectibles » (dont les Limited) : achat neuf, ou à un revendeur
+  const collectible = async (cid) => {
+    const M = "https://apis.roblox.com/marketplace-sales/v1/item/" + cid;
+    const base = { collectibleItemId: cid, expectedCurrency: 1, expectedPrice: price, expectedPurchaserId: me.id, expectedPurchaserType: "User", idempotencyKey: crypto.randomUUID() };
+    if (msg.resale) {
+      const list = ((await api(M + "/resellers?limit=100")) || {}).data || [];
+      const x = list.find((r) => (msg.instance ? r.collectibleItemInstanceId === msg.instance : r.price === price));
+      if (!x || x.price !== price || !x.seller) throw changed();
+      return done(await post(M + "/purchase-resale", Object.assign(base, { collectibleItemInstanceId: x.collectibleItemInstanceId, collectibleProductId: x.collectibleProductId, expectedSellerId: x.seller.sellerId, expectedSellerType: x.seller.sellerType || "User" })));
+    }
+    const it = ((await post("https://apis.roblox.com/marketplace-items/v1/items/details", { itemIds: [cid] })) || [])[0];
+    if (!it) throw unsold();
+    if ((it.price || 0) !== price) throw changed();
+    return done(await post(M + "/purchase-item", Object.assign(base, { collectibleProductId: it.collectibleProductId, expectedSellerId: it.creatorId, expectedSellerType: it.creatorType || "User" })));
+  };
+  if (msg.kind === "pass") {
+    const p = await api(`https://apis.roblox.com/game-passes/v1/game-passes/${id}/product-info`);
+    if (!p || !p.IsForSale || !p.ProductId) throw unsold();
+    if ((p.PriceInRobux || 0) !== price) throw changed();
+    // les pass ont leur propre adresse d'achat (celle qu'utilise la page de Roblox)
+    return done(await post(`https://apis.roblox.com/game-passes/v1/game-passes/${p.ProductId}/purchase`, { expectedCurrency: 1, expectedPrice: price, expectedSellerId: p.Creator && p.Creator.Id }));
+  }
+  if (msg.kind === "bundle") {
+    const c = await api(`https://catalog.roblox.com/v1/catalog/items/${id}/details?itemType=Bundle`);
+    if (c && c.collectibleItemId) return collectible(c.collectibleItemId);
+    const d = await api(`https://catalog.roblox.com/v1/bundles/${id}/details`), p = (d && d.product) || {};
+    if (!(p.isForSale || p.isPublicDomain)) throw unsold();
+    return product(p.id, p.isPublicDomain ? 0 : p.priceInRobux, d.creator && d.creator.id);
+  }
+  if (msg.kind !== "asset") throw new Error("bad request");
+  const info = await api(`https://economy.roblox.com/v2/assets/${id}/details`);
+  if (info && info.CollectibleItemId) return collectible(info.CollectibleItemId);
+  if (!info || !(info.IsForSale || info.IsPublicDomain)) throw unsold();
+  return product(info.ProductId, info.IsPublicDomain ? 0 : info.PriceInRobux, info.Creator && info.Creator.Id);
+}
+async function actHandle(msg) {
+  const me = await getMe();
+  if (!me) throw new Error(L("non connecté", "not signed in"));
+  const id = Number(msg.id);
+  if (!(Number.isSafeInteger(id) && id > 0)) throw new Error("bad request");
+  const post = (url, body) => api(url, { method: "POST", body: JSON.stringify(body || {}) });
+  if (msg.type === "act:buy") return actBuy(me, id, msg);
+  if (msg.type === "act:collect") await post(`https://inventory.roblox.com/v1/collections/items/${msg.bundle ? "bundle" : "asset"}/${id}`);
+  else if (msg.type === "act:trust") await post(`https://friends.roblox.com/v1/users/${id}/send-trusted-friend-request`);
+  else if (msg.type === "act:archive") await post(`https://privatemessages.roblox.com/v1/messages/${msg.undo ? "unarchive" : "archive"}`, { messageIds: [id] });
+  else if (msg.type === "act:trade" && (msg.action === "accept" || msg.action === "decline")) await post(`https://trades.roblox.com/v1/trades/${id}/${msg.action}`);
+  else if (msg.type === "act:join") await post(`https://groups.roblox.com/v1/groups/${id}/users`);
+  else if (msg.type === "act:name") {
+    const name = String(msg.name || "").trim();
+    if (name.length < 3 || name.length > 20) throw new Error(L("Le nom doit faire 3 à 20 caractères.", "The name must be 3 to 20 characters."));
+    await api(`https://users.roblox.com/v1/users/${me.id}/display-names`, { method: "PATCH", body: JSON.stringify({ newDisplayName: name }) });
+    profFastCache.delete(me.id); profExtraCache.delete(me.id);
+  } else throw new Error("bad request");
+  return {};
+}
+// Roblox demande parfois un captcha ou un code : seule sa propre fenêtre peut l'afficher
+function actError(e) {
+  if (e.challenge) return L("Roblox demande une vérification (captcha ou code) pour cette action : fais-la dans l'application Roblox.", "Roblox asks for a verification (captcha or code) for this action: do it in the Roblox app.");
+  if (e.name === "TimeoutError") return L("Pas de réponse de Roblox. Vérifie avant de réessayer : l'action est peut-être passée.", "No answer from Roblox. Check before retrying: the action may have gone through.");
+  return e.detail || (e.status ? "HTTP " + e.status : String((e && e.message) || e));
 }
 // ---------- Messages, Échanges, Transactions, Favoris, Badge, Pass (lecture ; rien n'est gardé sur le disque) ----------
 const headsOf = (ids) => iconsFor("users/avatar-headshot", "userIds", [...new Set(ids.filter((x) => x > 0))], "150x150");
@@ -3249,6 +3330,9 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
           return { servers: out, heads };
         });
         send({ ok: true, servers: got.servers, heads: got.heads });
+      } else if (/^act:/.test(msg.type)) {
+        try { send(Object.assign({ ok: true }, await actHandle(msg))); }
+        catch (e) { send({ ok: false, status: e.status || 0, error: actError(e) }); }
       } else if (/^page:/.test(msg.type)) {
         const uid = Number(msg.uid), id = Number(msg.id), hasId = Number.isSafeInteger(id) && id > 0;
         try {

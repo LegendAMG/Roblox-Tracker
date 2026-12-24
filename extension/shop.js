@@ -89,12 +89,12 @@
         const d = (c.itemDetails || {})[x.itemId], key = x.itemType + x.itemId;
         return el("div", { class: "it2" }, okImg(icons[key]) ? el("img", { src: icons[key], alt: "" }) : el("u"),
           el("span", {}, el("a", { href: (x.itemType === "Bundle" ? "/bundles/" : "/catalog/") + x.itemId + "/" + slug(x.itemName || "x") }, x.itemName || String(x.itemId)), el("small", {}, d ? window.RSIcons.robux("R$ " + num(priceOf(d))) : "")),
+          d ? buy(ctx, { kind: x.itemType === "Bundle" ? "bundle" : "asset", id: x.itemId, price: priceOf(d), resale: Number(d.lowestPrice) > 0 && !(d.unitsAvailableForConsumption > 0), cls: "b", done: () => setTimeout(() => remove(uid, x.itemType, x.itemId), 1500) }) : false,
           el("button", { class: "b", type: "button", "aria-label": t("Retirer") + " " + x.itemName, onclick: () => remove(uid, x.itemType, x.itemId) }, "×"));
       });
       panel.replaceChildren(el("h2", {}, t("Panier") + " (" + list.length + ")", el("button", { class: "b", type: "button", onclick: close }, t("Fermer"))),
         el("div", { class: "l" }, rows.length ? rows : el("small", {}, t("Ton panier est vide."))),
-        list.length ? el("div", { class: "tot" }, el("span", {}, t("Total")), el("span", {}, window.RSIcons.robux("R$ " + num(c.totalPrice || 0)))) : false,
-        list.length ? el("a", { class: "b buy", href: "/catalog?rs=orig#rscart" }, t("Acheter sur Roblox")) : false);
+        list.length ? el("div", { class: "tot" }, el("span", {}, t("Total")), el("span", {}, window.RSIcons.robux("R$ " + num(c.totalPrice || 0)))) : false);
     }
     async function pictures() {
       const need = items(uid).filter((x) => !icons[x.itemType + x.itemId]);
@@ -203,5 +203,35 @@
     }, 250);
   }
 
-  window.RSShop = { items, has, add, remove, toggle, cartButton, chart, style };
+  // bouton d'achat : un premier clic montre le prix, le second achète. « isTrusted » : seul un vrai clic de ta part compte.
+  const robux = (s) => window.RSIcons.robux(s);
+  const amount = (n) => Number(n).toLocaleString();
+  function buy(ctx, spec) {
+    const { el, send } = ctx;
+    const face = () => (spec.price === 0 ? t("Obtenir") : robux(t("Acheter") + " R$ " + amount(spec.price)));
+    let armed = 0;
+    const err = el("small", { style: "display:block;max-width:320px;color:#ff8a84;font-weight:700", role: "status" });
+    const btn = el("button", { class: spec.cls || "b buy", type: "button" }, face());
+    const reset = () => { armed = 0; btn.style.background = btn.style.color = ""; btn.replaceChildren(face()); };
+    btn.addEventListener("click", async (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (!e.isTrusted) return;
+      err.textContent = "";
+      if (!armed) {
+        armed = setTimeout(reset, 5000);
+        btn.style.background = "#e0443e"; btn.style.color = "#fff";
+        btn.replaceChildren(spec.price === 0 ? t("Confirmer ?") : robux(t("Confirmer") + " : R$ " + amount(spec.price)));
+        return;
+      }
+      clearTimeout(armed); armed = 0;
+      btn.disabled = true; btn.textContent = t("Achat…");
+      const r = await send({ type: "act:buy", kind: spec.kind, id: spec.id, price: spec.price, resale: !!spec.resale, instance: spec.instance || "" });
+      if (r.ok) { btn.textContent = t("Acheté ✓"); btn.style.background = btn.style.color = ""; if (spec.done) spec.done(); return; }
+      btn.disabled = false; reset();
+      err.textContent = r.error || t("Roblox a refusé l'achat.");
+    });
+    return el("span", { style: "display:inline-flex;flex-direction:column;gap:4px;align-items:flex-start" }, btn, err);
+  }
+
+  window.RSShop = { items, has, add, remove, toggle, cartButton, chart, style, buy };
 })();

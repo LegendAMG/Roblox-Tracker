@@ -59,7 +59,13 @@
       panel.replaceChildren(el("h2", {}, m.subject || t("(sans objet)")),
         el("div", { class: "mut" }, (tab === "Sent" ? t("À") : t("De")) + " ", el("a", { href: "/users/" + who.id + "/profile" }, who.n), who.v ? badge("verified") : false, who.id === 1 ? badge("admin") : false, " · " + day(m.created, true)),
         el("div", { class: "body" }, plain(m.body)),
-        el("a", { class: "b", href: orig }, t("Répondre ou archiver sur Roblox")));
+        el("button", { class: "b", type: "button", onclick: async (e) => {
+          const b = e.currentTarget, undo = tab === "Archive";
+          b.disabled = true;
+          const r = await send({ type: "act:archive", id: m.id, undo });
+          if (!r.ok) { b.disabled = false; b.textContent = r.error || t("Roblox a refusé ce changement."); return; }
+          row.remove(); empty();
+        } }, tab === "Archive" ? t("Désarchiver") : t("Archiver")));
       if (!m.read && tab === "Inbox") { m.read = true; row.classList.remove("unread"); const d = row.querySelector(".dot"); if (d) d.remove(); send({ type: "page:msgread", id: m.id }); }
     }
     function row(m) {
@@ -92,9 +98,30 @@
     const { el, body, send, done, orig, num, slug, card } = ctx;
     let tab = "inbound", cursor = "", token = 0;
     const top = el("div"), rows = el("div", { class: "rows" }), foot = el("div"), panel = el("div", { class: "panel" });
-    body.replaceChildren(style(el), el("div", { class: "hd" }, el("h1", {}, t("Échanges")), el("span", { class: "sp" }), el("a", { class: "b", href: orig }, t("Gérer sur Roblox"))), top,
+    body.replaceChildren(style(el), el("div", { class: "hd" }, el("h1", {}, t("Échanges")), el("span", { class: "sp" })), top,
       el("div", { class: "split" }, el("div", {}, rows, foot), panel));
     const empty = () => panel.replaceChildren(el("div", { class: "mut" }, t("Choisis un échange à gauche.")));
+    // deux clics : le premier demande confirmation ; « isTrusted » : seul un vrai clic de ta part compte
+    function tradeActions(x, row) {
+      if (!/^(Open|Pending)$/.test(x.status) || (tab !== "inbound" && tab !== "outbound")) return false;
+      const err = el("small", { style: "color:#ff8a84;font-weight:700", role: "status" });
+      const act = (action, label, cls) => {
+        let armed = 0;
+        const b = el("button", { type: "button", class: cls }, label);
+        b.addEventListener("click", async (e) => {
+          if (!e.isTrusted) return;
+          if (!armed) { b.textContent = t("Confirmer ?"); armed = setTimeout(() => { armed = 0; b.textContent = label; }, 5000); return; }
+          clearTimeout(armed); armed = 0; b.disabled = true; b.textContent = t("Envoi…");
+          const r = await send({ type: "act:trade", id: x.id, action });
+          if (!r.ok) { b.disabled = false; b.textContent = label; err.textContent = r.error || t("Roblox a refusé ce changement."); return; }
+          row.remove(); panel.replaceChildren(el("div", { class: "mut" }, action === "accept" ? t("Échange accepté ✓") : t("Échange refusé ✓")));
+        });
+        return b;
+      };
+      return el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;align-items:center" },
+        tab === "inbound" ? act("accept", t("Accepter l'échange"), "b buy") : false,
+        act("decline", tab === "inbound" ? t("Refuser") : t("Annuler l'échange"), "b"), err);
+    }
     async function open(x, row) {
       for (const y of rows.children) y.classList.remove("on");
       row.classList.add("on");
@@ -109,7 +136,7 @@
       panel.replaceChildren(el("h2", {}, x.n, x.v ? badge("verified") : false),
         el("div", { class: "mut" }, (TRADE_STATUS[x.status] ? t(TRADE_STATUS[x.status]) : x.status) + " · " + day(x.created, true)),
         el("div", { class: "two" }, give ? side(give) : false, get ? side(get) : false),
-        el("a", { class: "b", href: orig }, t("Répondre à l'échange sur Roblox")));
+        tradeActions(x, row));
     }
     function row(x) {
       const b = el("button", { type: "button", class: "r" }, avatarImg(ctx, x.i),
@@ -240,7 +267,7 @@
             el("div", { class: "price" }, x.owned ? t("Tu l'as") + (x.awarded ? " · " + day(x.awarded) : "") + " ✓" : t("Tu ne l'as pas encore")), game]
         : [el("h1", {}, x.n), el("div", { class: "mut" }, x.creatorId ? [t("Par") + " ", el("a", { href: (x.creatorGroup ? "/communities/" : "/users/") + x.creatorId + (x.creatorGroup ? "/x" : "/profile") }, x.creator), x.verified ? badge("verified") : false] : ""),
             el("div", { class: "price" }, x.owned ? t("Tu l'as") + " ✓" : x.sale ? (x.price > 0 ? window.RSIcons.robux("R$ " + num(x.price)) : t("Gratuit")) : t("Hors vente")),
-            x.owned || !x.sale ? false : el("a", { class: "b buy", href: orig }, t("Acheter sur Roblox")),
+            x.owned || !x.sale ? false : window.RSShop.buy(ctx, { kind: "pass", id, price: x.price > 0 ? x.price : 0, done: () => { x.owned = true; setTimeout(() => paint(x), 1500); } }),
             el("div", { class: "body" }, x.desc || t("Pas encore de description.")), game];
       box.replaceChildren(el("div", { class: "one" }, art, el("div", {}, right)));
     }

@@ -41,8 +41,8 @@
     .gt{all:unset;cursor:pointer;padding:10px 18px;font-weight:800;font-size:14px;color:var(--rs-mut,#9a9c9e);border-bottom:2px solid transparent;margin-bottom:-1px}
     .gt:hover{color:var(--rs-fg,#f2f4f5)}.gt.on{color:var(--rs-fg,#f2f4f5);border-bottom-color:var(--rs-fg,#f2f4f5)}
     .pay{display:flex;flex-direction:column;gap:6px}
-    .pay a{display:flex;align-items:center;gap:12px;padding:8px 12px;border-radius:12px;background:var(--rs-hv,#2a2c2e);border:1px solid var(--rs-bd,#3a3d40)}
-    .pay a:hover{border-color:var(--rs-mut,#9a9c9e)}.pay img,.pay i{width:40px;height:40px;border-radius:50%;flex:none;background:var(--rs-hv2,#393b3d)}
+    .pay a,.pay .row{display:flex;align-items:center;gap:12px;padding:8px 12px;border-radius:12px;background:var(--rs-hv,#2a2c2e);border:1px solid var(--rs-bd,#3a3d40)}
+    .pay .row span{flex:1;min-width:0;display:flex;flex-direction:column}.pay a:hover,.pay .row:hover{border-color:var(--rs-mut,#9a9c9e)}.pay img,.pay i{width:40px;height:40px;border-radius:50%;flex:none;background:var(--rs-hv2,#393b3d)}
     .pay span{flex:1;min-width:0;display:flex;flex-direction:column}.pay b{font-weight:800}.pay small{color:var(--rs-mut,#9a9c9e);font-size:12px}.pay em{font-style:normal;font-weight:800}
     .gl a{display:flex;flex:none;gap:10px;align-items:center;padding:6px 8px;border-radius:10px;font-weight:700}
     .gl a:hover{background:var(--rs-hv,#2a2c2e)}.gl a.on{background:var(--rs-hv2,#393b3d)}
@@ -74,7 +74,7 @@
         market.replaceChildren(el("div", { class: "sec" }, window.RSShop.chart(ctx, r),
           el("div", { class: "nums" }, stat(t("Quantité vendue"), r.sold ? num(r.sold) : "—"), stat(t("Prix d'origine"), r.original != null ? window.RSIcons.robux("R$ " + num(r.original)) : t("Indisponible")), stat(t("Prix moyen"), r.average ? window.RSIcons.robux("R$ " + num(r.average)) : "—"))),
           el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Revendeurs"))),
-            r.sellers.length ? el("div", { class: "pay" }, r.sellers.map((s) => el("a", { href: orig }, el("span", {}, el("b", {}, s.n, s.verified ? window.RSBadges.one("verified") : false), el("small", {}, s.serial ? "#" + num(s.serial) : "")), el("em", {}, window.RSIcons.robux("R$ " + num(s.price))), el("i", { style: "width:auto;height:auto;border-radius:0;background:none;font-style:normal;font-weight:800;font-size:12.5px" }, t("Acheter sur Roblox")))))
+            r.sellers.length ? el("div", { class: "pay" }, r.sellers.map((s) => el("div", { class: "row" }, el("span", {}, el("a", { href: (s.group ? "/communities/" + s.id + "/x" : "/users/" + s.id + "/profile") }, el("b", {}, s.n, s.verified ? window.RSBadges.one("verified") : false)), el("small", {}, s.serial ? "#" + num(s.serial) : "")), window.RSShop.buy(ctx, { kind: bundle ? "bundle" : "asset", id, price: s.price, resale: true, instance: s.instance, cls: "b" }))))
               : el("small", {}, t("Aucun revendeur visible pour le moment."))));
       });
       if (x.assetType) send({ type: "page:recs", id, assetType: x.assetType }).then((r) => {
@@ -118,6 +118,8 @@
     }
     function paint() {
       const x = data;
+      // un Limited épuisé s'achète à un revendeur (le moins cher), sinon c'est l'achat normal
+      const resale = x.limited && x.lowest > 0 && !(x.units > 0);
       const price = x.limited && x.lowest > 0 ? window.RSIcons.robux(t("À partir de") + " R$ " + num(x.lowest)) : x.price === 0 ? t("Gratuit") : x.price > 0 ? window.RSIcons.robux("R$ " + num(x.price)) : t("Hors vente");
       const creator = x.creatorId ? el("a", { href: x.creatorGroup ? "/communities/" + x.creatorId + "/" + slug(x.creator) : "/users/" + x.creatorId + "/profile" }, x.creator) : x.creator;
       const img = showMe ? onMe : x.i;
@@ -133,8 +135,8 @@
           el("div", { class: "tags" }, x.limited ? window.RSBadges.limited(x.unique) : false, x.units != null && x.limited ? el("span", { class: "tag" }, num(x.units) + " " + t("restants")) : false, x.owned ? el("span", { class: "tag" }, t("Tu le possèdes")) : false),
           el("div", { class: "acts" },
             x.owned && x.wearable ? el("button", { class: "b buy", type: "button", onclick: (e) => wear(e.currentTarget) }, t("Porter")) : false,
-            x.owned ? el("a", { class: "b", href: orig, title: t("Se fait sur la page de Roblox") }, t("Ajouter au profil") + " ↗") : false,
-            x.buyable ? el("a", { class: "b" + (x.owned ? "" : " buy"), href: orig }, t("Acheter sur Roblox")) : false,
+            x.owned ? el("button", { class: "b", type: "button", onclick: async (e) => { const b = e.currentTarget; b.disabled = true; const r = await send({ type: "act:collect", id, bundle }); if (r.ok) b.textContent = t("Ajouté au profil ✓"); else { b.disabled = false; say(r.error || t("Roblox a refusé ce changement."), true); } } }, t("Ajouter au profil")) : false,
+            x.buyable && (resale ? x.lowest : x.price) != null ? window.RSShop.buy(ctx, { kind: bundle ? "bundle" : "asset", id, price: resale ? x.lowest : x.price, resale, cls: "b" + (x.owned ? "" : " buy"), done: () => setTimeout(load, 1500) }) : false,
             x.buyable && x.raw && (x.price > 0 || x.lowest > 0) ? window.RSShop.toggle(ctx, x.raw, "b") : false,
             el("button", { class: "b", type: "button", onclick: (e) => { const b = e.currentTarget; navigator.clipboard.writeText(location.origin + location.pathname).then(() => { b.textContent = t("Lien copié ✓"); }, () => {}); } }, t("Copier le lien")),
             el("button", { class: "b" + (x.fav ? " on" : ""), type: "button", "aria-pressed": x.fav ? "true" : "false", onclick: favorite }, window.RSIcons.make(x.fav ? "filled-star" : "regular-star", "17px", document.createTextNode(x.fav ? "★" : "☆")), " " + num(x.favorites)),
@@ -317,7 +319,7 @@
           el("div", {}, el("h1", {}, x.n, x.verified ? window.RSBadges.one("verified", "0.75em") : false, x.rank === 255 ? window.RSBadges.one("owner", "0.75em") : false),
             el("div", { class: "by" }, x.ownerId ? [t("Par") + " ", el("a", { href: "/users/" + x.ownerId + "/profile" }, x.owner)] : ""),
             el("div", { class: "tags" }, el("span", { class: "tag" }, num(x.members) + " " + t("membres")), el("span", { class: "tag" }, x.open ? t("Ouverte à tous") : t("Sur demande")), x.role ? el("span", { class: "tag" }, x.role) : false)),
-          x.role ? false : el("a", { class: "b buy", href: orig }, t("Rejoindre sur Roblox")),
+          x.role ? false : el("button", { class: "b buy", type: "button", onclick: async (e) => { if (!e.isTrusted) return; const b = e.currentTarget; b.disabled = true; b.textContent = t("Envoi…"); const r = await send({ type: "act:join", id }); if (r.ok) { menuNote = ""; b.textContent = x.open ? t("Communauté rejointe ✓") : t("Demande envoyée ✓"); setTimeout(load, 1200); } else { menuNote = r.error || t("Roblox a refusé ce changement."); paint(); } } }, t("Rejoindre")),
           groupMenu()),
         menuNote ? el("div", { class: "note err", role: "status" }, menuNote) : "",
         bioEl, long ? el("button", { class: "lnk", type: "button", onclick: () => { more = !more; paint(); } }, more ? t("moins") : t("plus")) : "",
