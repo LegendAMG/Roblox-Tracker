@@ -102,7 +102,7 @@
       el("div", { class: "split" }, el("div", {}, rows, foot), panel));
     const empty = () => panel.replaceChildren(el("div", { class: "mut" }, t("Choisis un échange à gauche.")));
     // deux clics : le premier demande confirmation ; « isTrusted » : seul un vrai clic de ta part compte
-    function tradeActions(x, row) {
+    function tradeActions(x, row, partner) {
       if (!/^(Open|Pending)$/.test(x.status) || (tab !== "inbound" && tab !== "outbound")) return false;
       const err = el("small", { style: "color:#ff8a84;font-weight:700", role: "status" });
       const act = (action, label, cls) => {
@@ -119,6 +119,7 @@
         return b;
       };
       return el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;align-items:center" },
+        tab === "inbound" && partner ? el("a", { class: "b", href: "/users/" + partner + "/trade?counter=" + x.id }, t("Contre-proposer")) : false,
         tab === "inbound" ? act("accept", t("Accepter l'échange"), "b buy") : false,
         act("decline", tab === "inbound" ? t("Refuser") : t("Annuler l'échange"), "b"), err);
     }
@@ -136,7 +137,7 @@
       panel.replaceChildren(el("h2", {}, x.n, x.v ? badge("verified") : false),
         el("div", { class: "mut" }, (TRADE_STATUS[x.status] ? t(TRADE_STATUS[x.status]) : x.status) + " · " + day(x.created, true)),
         el("div", { class: "two" }, give ? side(give) : false, get ? side(get) : false),
-        tradeActions(x, row));
+        tradeActions(x, row, r.partner));
     }
     function row(x) {
       const b = el("button", { type: "button", class: "r" }, avatarImg(ctx, x.i),
@@ -283,5 +284,65 @@
     load();
   }
 
-  window.RSOwnMore = { messages, trades, transactions, favorites, games, badge: (ctx, id) => sheet(ctx, "badge", id), pass: (ctx, id) => sheet(ctx, "pass", id) };
+  // ---------- proposer un échange ----------
+  async function tradesend(ctx, partner) {
+    const { el, body, send, done, num, okImg } = ctx;
+    const robux = (s) => window.RSIcons.robux(s);
+    const counter = Number(new URLSearchParams(location.search).get("counter")) || 0;
+    const box = el("div");
+    body.replaceChildren(style(el), box);
+    box.replaceChildren(el("div", { class: "mut" }, t("Chargement…")));
+    const r = await send({ type: "act:trade-load", id: partner });
+    done();
+    if (!r.ok) { box.replaceChildren(failed(ctx, t("L'échange n'a pas pu être préparé."), r, () => tradesend(ctx, partner))); return; }
+    document.title = t("Échange avec") + " " + r.name + " - Roblox";
+    const give = new Set(), get = new Set();
+    const total = el("div", { class: "mut" }), err = el("div", { style: "color:#ff8a84;font-weight:700", role: "status" });
+    const giveR = el("input", { type: "number", min: 0, value: 0, "aria-label": t("Robux que tu ajoutes") }), getR = el("input", { type: "number", min: 0, value: 0, "aria-label": t("Robux demandés") });
+    const sum = (items, set) => items.filter((x) => set.has(x.inst)).reduce((s, x) => s + x.rap, 0);
+    const paint = () => total.replaceChildren(robux(t("Tu donnes") + " : R$ " + num(sum(r.mine, give)) + " (" + give.size + "/4) · " + t("Tu reçois") + " : R$ " + num(sum(r.theirs, get)) + " (" + get.size + "/4)"));
+    function side(title, items, set, extra) {
+      const grid = el("div", { style: "display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;max-height:420px;overflow:auto;padding:2px" });
+      const draw = (word) => grid.replaceChildren(...items.filter((x) => !word || x.n.toLowerCase().includes(word)).map((x) => {
+        const b = el("button", { type: "button", class: "b", title: x.n, disabled: x.hold, "aria-pressed": set.has(x.inst) ? "true" : "false", style: "display:flex;flex-direction:column;align-items:center;gap:4px;border-radius:14px;padding:8px;" + (set.has(x.inst) ? "outline:2px solid #3fbf6b" : "") },
+          okImg(x.i) ? el("img", { src: x.i, alt: "", loading: "lazy", style: "width:100%;aspect-ratio:1;border-radius:10px" }) : false,
+          el("span", { style: "font-size:12px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, x.n),
+          el("small", {}, robux("R$ " + num(x.rap)), x.serial ? " #" + x.serial : "", x.hold ? " · " + t("bloqué") : ""));
+        b.addEventListener("click", () => {
+          if (set.has(x.inst)) set.delete(x.inst); else if (set.size < 4) set.add(x.inst); else return;
+          draw(word); paint();
+        });
+        return b;
+      }));
+      const find = el("input", { type: "search", placeholder: t("Filtrer par nom"), "aria-label": t("Filtrer par nom"), oninput: (e) => draw(e.target.value.trim().toLowerCase()) });
+      draw("");
+      return el("div", { style: "display:flex;flex-direction:column;gap:8px;min-width:0" }, el("h2", {}, title), find, items.length ? grid : el("div", { class: "mut" }, t("Aucun objet échangeable.")), extra);
+    }
+    let armed = 0;
+    const go = el("button", { type: "button", class: "b buy" }, counter ? t("Envoyer la contre-proposition") : t("Envoyer l'échange"));
+    const label = go.textContent;
+    go.addEventListener("click", async (e) => {
+      if (!e.isTrusted) return;
+      err.textContent = "";
+      if (!give.size || !get.size) { err.textContent = t("Choisis de 1 à 4 objets de chaque côté."); return; }
+      if (!armed) { go.textContent = t("Confirmer l'envoi ?"); armed = setTimeout(() => { armed = 0; go.textContent = label; }, 5000); return; }
+      clearTimeout(armed); armed = 0; go.disabled = true; go.textContent = t("Envoi…");
+      const s = await send({ type: "act:trade-send", id: partner, give: [...give], get: [...get], giveRobux: Number(giveR.value) || 0, getRobux: Number(getR.value) || 0, counter });
+      if (s.ok) { go.textContent = t("Échange envoyé ✓"); return; }
+      go.disabled = false; go.textContent = label; err.textContent = s.error || t("Roblox a refusé ce changement.");
+    });
+    // changer quelque chose après le premier clic annule la confirmation
+    const disarm = () => { if (armed) { clearTimeout(armed); armed = 0; go.textContent = label; } };
+    box.addEventListener("click", (e) => { if (!e.composedPath().includes(go)) disarm(); });
+    box.addEventListener("input", disarm);
+    const money = (input, text) => el("label", { class: "mut", style: "display:flex;gap:8px;align-items:center" }, text, input);
+    box.replaceChildren(
+      el("div", { class: "hd" }, el("h1", {}, t("Échange avec") + " " + r.name), el("span", { class: "sp" }), el("a", { class: "b", href: "/trades" }, t("Échanges"))),
+      r.can ? "" : el("div", { class: "mut" }, t("Roblox n'autorise pas l'échange avec ce joueur.") + " (" + r.why + ")"),
+      el("div", { class: "two" }, side(t("Tu donnes"), r.mine, give, money(giveR, t("Robux que tu ajoutes"))), side(t("Tu reçois"), r.theirs, get, money(getR, t("Robux demandés")))),
+      total, el("div", { style: "display:flex;gap:12px;align-items:center;flex-wrap:wrap" }, go, err));
+    paint();
+  }
+
+  window.RSOwnMore = { tradesend, messages, trades, transactions, favorites, games, badge: (ctx, id) => sheet(ctx, "badge", id), pass: (ctx, id) => sheet(ctx, "pass", id) };
 })();

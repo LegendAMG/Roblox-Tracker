@@ -102,9 +102,9 @@
         post(p);
       }, null, "b buy")));
       box.replaceChildren(el("div", { class: "row" }, back), el("h3", {}, p.title), message(p), replies, reply);
-      load(replies, p.id, "");
+      load(replies, p.id, "", p.first);
     }
-    async function load(into, postId, cursor) {
+    async function load(into, postId, cursor, skip) {
       const here = cat.id, spin = wait();
       into.append(spin);
       const r = await send({ type: "act:forum-comments", id, cat: here, post: postId, cursor });
@@ -112,6 +112,7 @@
       if (!into.isConnected) return;
       if (!r.ok) return into.append(err(r));
       for (const c of r.items) {
+        if (skip && c.id === skip) continue; // le message d'origine est déjà affiché au-dessus
         let more = false, sub = false;
         if (c.thread && c.replies) {
           sub = el("div", { class: "gf sub" });
@@ -121,7 +122,7 @@
         if (sub) into.append(sub);
       }
       if (r.next) {
-        const more = el("button", { type: "button", class: "b", onclick: () => { more.remove(); load(into, postId, r.next); } }, t("Voir plus"));
+        const more = el("button", { type: "button", class: "b", onclick: () => { more.remove(); load(into, postId, r.next, skip); } }, t("Voir plus"));
         into.append(more);
       }
     }

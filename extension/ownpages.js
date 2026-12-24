@@ -23,6 +23,7 @@
   else if (path === "/my/messages") KIND = "messages";
   else if (path === "/discover" && low.get("keyword")) { KIND = "games"; ID = low.get("keyword").slice(0, 50); }
   else if (path === "/trades") KIND = "trades";
+  else if ((m = /^\/users\/(\d+)\/trade$/i.exec(path))) { KIND = "tradesend"; ID = Number(m[1]); }
   else if (path === "/transactions") KIND = "transactions";
   else if ((m = /^\/badges\/(\d+)(\/[^/]*)?$/i.exec(path))) { KIND = "badge"; ID = Number(m[1]); }
   else if ((m = /^\/game-pass\/(\d+)(\/[^/]*)?$/i.exec(path))) { KIND = "pass"; ID = Number(m[1]); }
@@ -36,9 +37,9 @@
   } catch (e) { /* stockage bloqué */ }
   // un filtre du Marketplace qu'on ne connaît pas : on laisse sa page à Roblox
   if (KIND === "catalog" && [...low].some(([k, v]) => !(["keyword", "taxonomy", "sorttype", "salestypefilter", "creatorname", "includenotforsale", "topics", "triggeredbytopicdiscovery"].includes(k) || (k === "category" && (v === "1" || v === "All"))))) return;
-  const OPT = { charts: "ownCharts", catalog: "ownCatalog", inv: "ownInv", comms: "ownComms", avatar: "ownAvatar", item: "ownItem", group: "ownComms", search: ID === "users" ? "ownSearch" : "ownComms", messages: "ownMore", trades: "ownMore", transactions: "ownMore", badge: "ownMore", pass: "ownMore", favorites: "ownMore", games: "ownMore" }[KIND];
+  const OPT = { charts: "ownCharts", catalog: "ownCatalog", inv: "ownInv", comms: "ownComms", avatar: "ownAvatar", item: "ownItem", group: "ownComms", search: ID === "users" ? "ownSearch" : "ownComms", messages: "ownMore", trades: "ownMore", tradesend: "ownMore", transactions: "ownMore", badge: "ownMore", pass: "ownMore", favorites: "ownMore", games: "ownMore" }[KIND];
   // ces pages de Roblox n'ont pas toujours ton identifiant : le service le demande lui-même
-  const NOID = /^(avatar|messages|trades|transactions|badge|pass|favorites|games)$/.test(KIND);
+  const NOID = /^(avatar|messages|trades|tradesend|transactions|badge|pass|favorites|games)$/.test(KIND);
 
   const html = document.documentElement;
   const send = (m) => new Promise((res) => {
@@ -426,7 +427,7 @@
   }
 
   // ---------- mise en place ----------
-  const TITLES = { charts: "Charts", catalog: "Marketplace", inv: "Inventaire", comms: "Communautés", avatar: "Avatar", item: "Marketplace", group: "Communautés", search: ID === "users" ? "Joueurs" : "Communautés", messages: "Messages", trades: "Échanges", transactions: "Transactions", badge: "Badges", pass: "Pass", favorites: "Jeux favoris", games: "Jeux" };
+  const TITLES = { charts: "Charts", catalog: "Marketplace", inv: "Inventaire", comms: "Communautés", avatar: "Avatar", item: "Marketplace", group: "Communautés", search: ID === "users" ? "Joueurs" : "Communautés", messages: "Messages", trades: "Échanges", tradesend: "Échanges", transactions: "Transactions", badge: "Badges", pass: "Pass", favorites: "Jeux favoris", games: "Jeux" };
   function tick() {
     if (started || !optsReady) return;
     if (opts[OPT] === false) { mo.disconnect(); return; }
@@ -477,7 +478,7 @@
     const avatar = () => window.RSOwnAvatar(ctx);
     ({ charts, catalog, inv: inventory, comms: communities, avatar,
       item: () => window.RSOwnItem.item(ctx, ID, BUNDLE), group: () => window.RSOwnItem.group(ctx, ID), search: () => window.RSOwnItem.search(ctx, ID, (low.get("keyword") || "").slice(0, 50)),
-      messages: () => window.RSOwnMore.messages(ctx), trades: () => window.RSOwnMore.trades(ctx), transactions: () => window.RSOwnMore.transactions(ctx),
+      messages: () => window.RSOwnMore.messages(ctx), trades: () => window.RSOwnMore.trades(ctx), tradesend: () => window.RSOwnMore.tradesend(ctx, ID), transactions: () => window.RSOwnMore.transactions(ctx),
       badge: () => window.RSOwnMore.badge(ctx, ID), pass: () => window.RSOwnMore.pass(ctx, ID), favorites: () => window.RSOwnMore.favorites(ctx, ID), games: () => window.RSOwnMore.games(ctx, ID) })[KIND]();
     // jamais de chargement sans fin : sans rien au bout de 9 s, la page de Roblox reprend la place
     setTimeout(() => { if (!drawn) location.replace(origUrl()); }, 9000);

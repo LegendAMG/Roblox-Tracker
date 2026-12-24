@@ -2272,6 +2272,16 @@ async function actHandle(msg) {
   const post = (url, body) => api(url, { method: "POST", body: JSON.stringify(body || {}) });
   if (msg.type === "act:buy") return actBuy(me, id, msg);
   if (/^act:(g|forum)-/.test(msg.type)) return actGroup(me, id, msg);
+  if (msg.type === "act:trade-send") return actTradeSend(me, id, msg);
+  if (msg.type === "act:trade-load") {
+    const [them, can, mine, theirs] = await Promise.all([
+      api(`https://users.roblox.com/v1/users/${id}`),
+      api(`https://trades.roblox.com/v1/users/${id}/can-trade-with`).catch(() => null),
+      actTradeItems(me.id),
+      actTradeItems(id).catch(() => []),
+    ]);
+    return { name: them.displayName || them.name || "", can: !can || !!can.canTrade, why: (can && can.status) || "", mine, theirs };
+  }
   const G = "https://games.roblox.com/v1";
   if (msg.type === "act:gameprice") {
     const d = (((await api(`${G}/games/games-product-info?universeIds=${id}`)) || {}).data || [])[0] || {};
@@ -2357,12 +2367,12 @@ async function actGroup(me, id, msg) {
     if (t === "act:forum-posts") {
       const d = await api(F + "/posts?includeCommentCount=true&limit=25&sortOrder=Desc" + cur);
       const list = d.data || [], rows = await forumRows(list.map((p) => Object.assign({}, p.firstComment, { createdBy: (p.firstComment && p.firstComment.createdBy) || p.createdBy, createdAt: p.createdAt })));
-      return { next: d.nextPageCursor || "", items: list.map((p, i) => Object.assign(rows[i], { id: p.id, title: p.name || p.nameToDisplay || "", comments: p.commentCount || 0, pinned: !!p.isPinned, locked: !!p.isLocked })) };
+      return { next: d.nextPageCursor || "", items: list.map((p, i) => Object.assign(rows[i], { first: (p.firstComment && p.firstComment.id) || "", id: p.id, title: p.name || p.nameToDisplay || "", comments: p.commentCount || 0, pinned: !!p.isPinned, locked: !!p.isLocked })) };
     }
     if (t === "act:forum-comments") {
       const d = await api(F + "/posts/" + uuid(msg.post) + "/comments?limit=25&sortOrder=Asc" + cur);
       const list = (d.data || []).filter((x) => !x.deletedAt), rows = await forumRows(list);
-      return { next: d.nextPageCursor || "", items: list.map((x, i) => Object.assign(rows[i], { thread: x.threadId || "", replies: x.threadCommentCount || 0 })) };
+      return { next: d.nextPageCursor || "", items: list.map((x, i) => Object.assign(rows[i], { id: x.id, thread: x.threadId || "", replies: x.threadCommentCount || 0 })) };
     }
     if (!text(2000).trim()) throw new Error("bad request");
     if (t === "act:forum-post") {
@@ -2403,6 +2413,38 @@ async function actGroup(me, id, msg) {
   else throw new Error("bad request");
   return {};
 }
+// ---------- proposer un échange ----------
+async function actTradeItems(id) {
+  const out = [];
+  let cursor = "";
+  for (let i = 0; i < 4; i++) {
+    const d = await api(`https://trades.roblox.com/v2/users/${id}/tradableitems?limit=100&sortBy=CreationTime&sortOrder=Desc` + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""));
+    for (const x of d.items || []) {
+      for (const y of x.instances || []) {
+        const target = y.itemTarget || x.itemTarget || {};
+        out.push({ inst: y.collectibleItemInstanceId, n: y.itemName || x.itemName || "", serial: y.serialNumber || 0, rap: y.recentAveragePrice || 0, hold: !!y.isOnHold, asset: Number(target.targetId) || 0, bundle: String(target.itemType) === "Bundle" });
+      }
+    }
+    cursor = d.nextPageCursor || "";
+    if (!cursor) break;
+  }
+  const pick = (b) => out.filter((x) => x.bundle === b && x.asset).map((x) => x.asset);
+  const [a, b] = await Promise.all([iconsFor("assets", "assetIds", [...new Set(pick(false))], "150x150"), iconsFor("bundles/thumbnails", "bundleIds", [...new Set(pick(true))], "150x150")]);
+  for (const x of out) x.i = (x.bundle ? b[x.asset] : a[x.asset]) || "";
+  return out;
+}
+async function actTradeSend(me, id, msg) {
+  const list = (v) => {
+    const l = Array.isArray(v) ? [...new Set(v.map(String))] : [];
+    if (l.length < 1 || l.length > 4 || !l.every((x) => /^[\w-]{1,64}$/.test(x))) throw new Error(L("Choisis de 1 à 4 objets de chaque côté.", "Pick 1 to 4 items on each side."));
+    return l;
+  };
+  const robux = (v) => { const n = Number(v || 0); if (!(Number.isSafeInteger(n) && n >= 0)) throw new Error("bad request"); return n; };
+  const body = { senderOffer: { userId: me.id, robux: robux(msg.giveRobux), collectibleItemInstanceIds: list(msg.give) }, recipientOffer: { userId: id, robux: robux(msg.getRobux), collectibleItemInstanceIds: list(msg.get) } };
+  const counter = Number(msg.counter) || 0;
+  await api("https://trades.roblox.com/v2/trades/" + (Number.isSafeInteger(counter) && counter > 0 ? counter + "/counter" : "send"), { method: "POST", body: JSON.stringify(body) });
+  return {};
+}
 // Roblox demande parfois un captcha ou un code : seule sa propre fenêtre peut l'afficher
 function actError(e) {
   if (e.challenge) return L("Roblox demande une vérification (captcha ou code) pour cette action : fais-la dans l'application Roblox.", "Roblox asks for a verification (captcha or code) for this action: do it in the Roblox app.");
@@ -2437,7 +2479,8 @@ async function pgMore(msg) {
     const offers = d.offers || [];
     const all = offers.flatMap((o) => o.userAssets || o.items || []);
     const icons = await iconsFor("assets", "assetIds", all.map((a) => a.assetId).filter(Boolean), "150x150");
-    return { offers: offers.map((o) => {
+    const other = offers.map((o) => o.user && o.user.id).find((x) => x && x !== me.id) || 0;
+    return { partner: other, offers: offers.map((o) => {
       const items = (o.userAssets || o.items || []).map((a) => ({ id: a.assetId || 0, n: a.name || a.assetName || "", rap: a.recentAveragePrice || 0, i: icons[a.assetId] || "" }));
       return { mine: !!(o.user && o.user.id === me.id), robux: o.robux || 0, value: items.reduce((s, x) => s + x.rap, 0), items };
     }) };
