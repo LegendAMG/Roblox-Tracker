@@ -1589,7 +1589,9 @@ async function profileExtra(uid) {
     const x = th && th.data && th.data[0];
     return x && x.state === "Completed" && x.imageUrl || "";
   };
-  const [fol, mine, body, bg] = await Promise.all([
+  const [blocked, tags, fol, mine, body, bg] = await Promise.all([
+    other ? soft(api(`https://apis.roblox.com/user-blocking-api/v1/users/${uid}/is-blocked`)) : null,
+    other ? soft(api("https://contacts.roblox.com/v1/user/get-tags", { method: "POST", body: JSON.stringify({ targetUserIds: [uid] }) })) : null,
     other ? soft(api("https://friends.roblox.com/v1/user/following-exists", { method: "POST", body: JSON.stringify({ targetUserIds: [uid] }) })) : null,
     other ? soft(friendsOf(me.id)) : null,
     soft(api(`https://thumbnails.roblox.com/v1/users/avatar?userIds=${uid}&size=720x720&format=Webp`)),
@@ -1598,6 +1600,8 @@ async function profileExtra(uid) {
   return {
     body: body && body.data && body.data[0] && body.data[0].state === "Completed" && body.data[0].imageUrl || "",
     bg: bg || "",
+    blocked: blocked === true,
+    alias: (Array.isArray(tags) && tags[0] && tags[0].userTag) || "",
     isFriend: !!(mine && Object.prototype.hasOwnProperty.call(mine, uid)),
     isFollowing: !!(fol && fol.followings && fol.followings[0] && fol.followings[0].isFollowing),
     me: me ? me.id : 0,
@@ -1773,6 +1777,21 @@ async function avOutfitSave(name) {
     await set({ outfitSeen: Object.assign({}, mem.outfitSeen, { [me.id]: Object.assign({}, rec, { ids: rec.ids.concat(fresh) }) }) });
   }
 }
+// renommer et mettre à jour une tenue : Roblox accepte une modification partielle, le reste n'est pas touché
+const avOutfit = (id, body) => api(`${AV}/v3/outfits/${Number(id)}`, { method: "PATCH", body: JSON.stringify(body) });
+async function avOutfitRename(id, name) {
+  const clean = String(name || "").trim().slice(0, 25);
+  if (!clean) throw new Error(L("Donne un nom à la tenue.", "Give the outfit a name."));
+  await avOutfit(id, { name: clean });
+}
+async function avOutfitUpdate(id) {
+  const now = await api(`${AV}/v2/avatar/avatar`);
+  if (!now || !(now.assets || []).length) throw new Error(L("Ton avatar actuel n'a pas pu être lu.", "Your current avatar could not be read."));
+  await avOutfit(id, {
+    bodyColor3s: now.bodyColor3s, scale: now.scales, playerAvatarType: now.playerAvatarType,
+    assets: now.assets.map((a) => ({ id: a.id, name: a.name, assetType: a.assetType, meta: a.meta })),
+  });
+}
 // « Porté récemment » : la même liste que l'éditeur d'avatar de Roblox
 const AV_WORN = {
   Clothing: [2, 11, 12, 64, 65, 66, 67, 68, 69, 70, 71, 72],
@@ -1815,13 +1834,14 @@ async function avHandle(msg) {
     "av:emote:set": () => api(`${AV}/v1/emotes/${Number(msg.id)}/${avSlot(msg.position)}`, { method: "POST" }),
     "av:emote:clear": () => api(`${AV}/v1/emotes/${avSlot(msg.position)}`, { method: "DELETE" }),
     "av:redraw": () => avPost("/v1/avatar/redraw-thumbnail", {}),
+    "av:outfit:rename": () => avOutfitRename(msg.id, msg.name), "av:outfit:update": () => avOutfitUpdate(msg.id),
     "av:outfit:save": () => avOutfitSave(msg.name), "av:outfit:delete": () => api(`${AV}/v1/outfits/${Number(msg.id)}/delete`, { method: "POST" }),
   };
   if (!Object.hasOwn(writes, msg.type)) throw new Error("bad request");
   return avQueue(async () => {
     await writes[msg.type]();
     tryAvCache.clear();
-    return /^av:outfit:(save|delete)$/.test(msg.type) ? {} : { state: await avState() };
+    return /^av:outfit:(save|delete|rename|update)$/.test(msg.type) ? {} : { state: await avState() };
   });
 }
 
@@ -2081,11 +2101,12 @@ async function pgFav(id, bundle, on) {
 }
 async function pgGroup(id) {
   const me = await getMe();
-  const [g, games, roles, icons] = await Promise.all([
+  const [g, games, roles, icons, membership] = await Promise.all([
     api(`https://groups.roblox.com/v1/groups/${id}`),
     api(`https://games.roblox.com/v2/groups/${id}/games?limit=50&sortOrder=Desc&accessFilter=2`).catch(() => null),
     me ? api(`https://groups.roblox.com/v1/users/${me.id}/groups/roles`).catch(() => null) : null,
     iconsFor("groups/icons", "groupIds", [id], "150x150"),
+    me ? api(`https://groups.roblox.com/v1/groups/${id}/membership`).catch(() => null) : null,
   ]);
   if (!g || !g.id) throw new Error(L("introuvable", "not found"));
   const rows = ((games && games.data) || []).filter((x) => x.id && x.rootPlace);
@@ -2132,7 +2153,26 @@ async function pgGroup(id) {
     allies: allyRows.map((x) => ({ id: x.id, n: x.name || "", m: x.memberCount || 0, i: allyIcons[x.id] || "" })),
     roles: ((roleList && roleList.roles) || []).filter((x) => x.id && x.rank > 0).sort((a, b) => b.rank - a.rank).map((x) => ({ id: x.id, n: x.name || "", m: x.memberCount || 0 })),
     rank: (mine && mine.role && mine.role.rank) || 0,
+    ...pgRights(membership),
   };
+}
+// ce que Roblox propose dans le menu « ⋯ » d'une communauté dépend de ton rôle
+function pgRights(m) {
+  const rank = (m && m.userRole && m.userRole.role && m.userRole.role.rank) || 0;
+  const perms = (m && m.permissions) || {};
+  const any = ["groupMembershipPermissions", "groupManagementPermissions", "groupEconomyPermissions"]
+    .some((k) => Object.entries(perms[k] || {}).some(([name, v]) => v === true && !/^view(GroupPayouts|Analytics)$/.test(name)));
+  return { member: rank > 0, primary: !!(m && m.isPrimary), manage: rank === 255 || any, canShout: !!(perms.groupPostsPermissions && perms.groupPostsPermissions.postToStatus) };
+}
+async function pgGroupAct(id, act) {
+  const me = await getMe();
+  if (!me) throw new Error(L("non connecté", "not signed in"));
+  const G = "https://groups.roblox.com/v1";
+  if (act === "primary") await api(`${G}/user/groups/primary`, { method: "POST", body: JSON.stringify({ groupId: id }) });
+  else if (act === "unprimary") await api(`${G}/user/groups/primary`, { method: "DELETE" });
+  else if (act === "leave") await api(`${G}/groups/${id}/users/${me.id}`, { method: "DELETE" });
+  else throw new Error("bad request");
+  return {};
 }
 // ---------- Messages, Échanges, Transactions, Favoris, Badge, Pass (lecture ; rien n'est gardé sur le disque) ----------
 const headsOf = (ids) => iconsFor("users/avatar-headshot", "userIds", [...new Set(ids.filter((x) => x > 0))], "150x150");
@@ -3142,8 +3182,14 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
         const me = await getMe();
         if (!me) return send({ ok: false, error: L("non connecté", "not signed in") });
         const uid = Number(msg.uid), path = { friend: "request-friend-request", unfriend: "unfriend", follow: "follow", unfollow: "unfollow" }[msg.act];
-        if (!(Number.isSafeInteger(uid) && uid > 0) || uid === me.id || !path) return send({ ok: false, error: "bad request" });
-        try { await api(`https://friends.roblox.com/v1/users/${uid}/${path}`, { method: "POST" }); }
+        // bloquer / débloquer et surnom : mêmes adresses que la page de profil de Roblox
+        const other = { block: "block-user", unblock: "unblock-user" }[msg.act];
+        if (!(Number.isSafeInteger(uid) && uid > 0) || uid === me.id || !(path || other || msg.act === "alias")) return send({ ok: false, error: "bad request" });
+        try {
+          if (path) await api(`https://friends.roblox.com/v1/users/${uid}/${path}`, { method: "POST" });
+          else if (other) await api(`https://apis.roblox.com/user-blocking-api/v1/users/${uid}/${other}`, { method: "POST" });
+          else await api("https://contacts.roblox.com/v1/user/tag", { method: "POST", body: JSON.stringify({ targetUserId: uid, userTag: String(msg.value || "").trim().slice(0, 20) }) });
+        }
         catch (e) { return send({ ok: false, error: e.detail || (e.status ? "HTTP " + e.status : "") }); }
         profFastCache.delete(uid); profExtraCache.delete(uid); idsCache.delete(me.id); peopleCache.clear();
         send({ ok: true });
@@ -3193,6 +3239,7 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
           else if (msg.type === "page:item" && hasId) v = await pgItem(id, !!msg.bundle);
           else if (msg.type === "page:fav" && hasId) v = await pgFav(id, !!msg.bundle, !!msg.on);
           else if (msg.type === "page:group" && hasId) v = await pgGroup(id);
+          else if (msg.type === "page:gact" && hasId) v = await pgGroupAct(id, String(msg.act || ""));
           else if (msg.type === "page:gmembers" && hasId && Number.isSafeInteger(Number(msg.role)) && Number(msg.role) > 0) v = await pgGroupMembers(id, Number(msg.role), msg.cursor);
           else if (msg.type === "page:search" && (msg.kind === "users" || msg.kind === "communities")) v = await pgSearch(msg.kind, msg.keyword);
           else if (/^page:(topics|resale|recs|thumbs)$/.test(msg.type)) v = await pgShop(msg);

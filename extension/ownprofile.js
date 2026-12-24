@@ -119,6 +119,7 @@
     .b svg{width:15px;height:15px}.b.red{background:#ff6b6b;border-color:#ff6b6b;color:#1a0b0b}.b.red:hover:not(:disabled){background:#ff8585}
     .b.grn{background:#2fb35a;border-color:#2fb35a;color:#fff}.b.grn:hover:not(:disabled){filter:brightness(1.1)}.b.on{border-color:#ff8a3d;color:#ffae73}
     .b.ic{padding:0;width:38px;justify-content:center}
+    input.alias{box-sizing:border-box;min-height:38px;min-width:220px;padding:0 14px;border-radius:10px;border:1px solid var(--rs-bd,#3a3d40);background:var(--rs-bg,#232527);color:var(--rs-fg,#f2f4f5);font:700 13px inherit}
     .menu{position:absolute;right:0;top:calc(100% + 4px);z-index:20;min-width:210px;background:var(--rs-bg,#232527);border:1px solid var(--rs-bd,#3a3d40);border-radius:12px;padding:6px;box-shadow:0 12px 28px rgba(0,0,0,.5)}
     .menu a,.menu button{all:unset;box-sizing:border-box;display:block;width:100%;cursor:pointer;padding:9px 12px;border-radius:8px;font-weight:700;font-size:12.5px;color:var(--rs-fg,#f2f4f5)}
     .menu a:hover,.menu button:hover{background:var(--rs-hv2,#393b3d)}
@@ -203,15 +204,39 @@
       if (kind === "follow") { P.isFollowing = true; note(t("Tu suis ce joueur."), "ok"); }
       if (kind === "unfollow") { P.isFollowing = false; note(t("Tu ne suis plus ce joueur."), "ok"); }
       if (kind === "friend") P.requested = true;
+      if (kind === "block") { P.blocked = true; P.isFriend = false; P.isFollowing = false; note(t("Joueur bloqué."), "ok"); persist(); }
+      if (kind === "unblock") { P.blocked = false; note(t("Joueur débloqué."), "ok"); persist(); }
       drawHero();
     } else { btn.disabled = false; note((r.error && r.error !== "extension" ? r.error + " — " : "") + t("Action refusée par Roblox. Essaie sur sa page."), "err"); }
   }
+  async function saveAlias(value, btn) {
+    btn.disabled = true;
+    const r = await send({ type: "profile:act", uid: UID, act: "alias", value });
+    if (r.ok) { P.alias = value.trim(); P.renaming = false; note(t("Surnom enregistré."), "ok"); persist(); drawHero(); }
+    else { btn.disabled = false; note((r.error && r.error !== "extension" ? r.error + " — " : "") + t("Action refusée par Roblox. Essaie sur sa page."), "err"); }
+  }
+  function aliasForm() {
+    const input = el("input", { class: "alias", type: "text", maxlength: 20, value: P.alias || "", placeholder: t("Surnom (vide pour l'enlever)"), "aria-label": t("Surnom") });
+    const save = el("button", { class: "b", type: "button", onclick: (e) => saveAlias(input.value, e.currentTarget) }, t("Enregistrer"));
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") save.click(); });
+    setTimeout(() => input.focus(), 0);
+    return el("div", { class: "acts" }, input, save, el("button", { class: "b", type: "button", onclick: () => { P.renaming = false; drawHero(); } }, t("Annuler")));
+  }
   function drawHero() {
-    const u = P.user, st = statusOf(P.pres), isMe = P.me && P.me === UID;
+    const u = P.user, st = statusOf(P.pres), isMe = P.me && P.me === UID, other = !isMe && P.me;
+    const copy = (text, done) => () => { navigator.clipboard.writeText(text).then(() => note(done, "ok"), () => {}); };
+    // les mêmes actions que le « ⋯ » de Roblox
     const menu = el("div", { class: "menu", hidden: true },
-      el("a", { href: origUrl() }, t("Page Roblox d'origine")),
-      el("button", { type: "button", onclick: () => { try { navigator.clipboard.writeText(String(UID)); note(t("ID copié : ") + UID, "ok"); } catch (e) {} menu.hidden = true; } }, t("Copier l'ID")),
-      isMe ? false : el("a", { href: origUrl() }, t("Signaler ou bloquer (sur Roblox)")));
+      other ? el("a", { href: origUrl() }, t("Envoyer des Robux") + " ↗") : false,
+      other && P.isFriend ? el("button", { type: "button", onclick: () => { P.renaming = true; drawHero(); } }, t("Renommer (surnom)")) : false,
+      el("a", { href: "/users/" + UID + "/inventory" }, t("Inventaire")),
+      el("a", { href: "/users/" + UID + "/favorites" }, t("Favoris")),
+      other && P.isFriend ? el("a", { href: "/users/" + UID + "/trade" }, t("Échanger des objets")) : false,
+      other ? el("button", { type: "button", onclick: (e) => { e.stopPropagation(); act(P.blocked ? "unblock" : "block", e.currentTarget, true); } }, P.blocked ? t("Débloquer") : t("Bloquer")) : false,
+      other ? el("a", { href: "/report-abuse/?targetId=" + UID + "&submitterId=" + P.me + "&abuseVector=userprofile" }, t("Signaler")) : false,
+      el("button", { type: "button", onclick: copy(location.origin + "/users/" + UID + "/profile", t("Lien copié ✓")) }, t("Copier le lien")),
+      el("button", { type: "button", onclick: copy(String(UID), t("ID copié : ") + UID) }, t("Copier l'ID")),
+      el("a", { href: origUrl() }, t("Page Roblox d'origine")));
     const more = el("button", { class: "b ic", type: "button", title: "…", "aria-label": "…", onclick: (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; } }, svg(ICO.more));
     const b = [];
     if (!isMe && P.me && !P.ex) b.push(el("span", { class: "b", style: "opacity:.45;min-width:150px;justify-content:center" }, "…"));
@@ -222,7 +247,9 @@
         : el("button", { class: "b red", type: "button", onclick: (e) => act("friend", e.currentTarget, false) }, t("Ajouter en ami")));
       b.push(el("button", { class: "b", type: "button", onclick: (e) => act(P.isFollowing ? "unfollow" : "follow", e.currentTarget, false) }, P.isFollowing ? t("Ne plus suivre") : t("Suivre")));
       if (P.isFriend) b.push(el("button", { class: "b", type: "button", onclick: () => window.postMessage({ rsuiviChat: UID }, location.origin) }, t("Discuter")));
+      b.push(el("a", { class: "b", href: origUrl(), title: t("Se fait sur la page de Roblox") }, t("Ami de confiance") + " ↗"));
     }
+    if (isMe) b.push(el("a", { class: "b", href: origUrl(), title: t("Se fait sur la page de Roblox") }, t("Modifier le thème") + " ↗"));
     if (isMe) b.push(el("a", { class: "b", href: "/users/profile/edit" }, t("Modifier le profil")), el("a", { class: "b", href: "/my/avatar" }, t("Modifier l'avatar")));
     b.push(more);
     ui.hero.replaceChildren(el("div", { class: "hero" },
@@ -234,9 +261,11 @@
         el("div", { class: "id" },
           el("h1", {}, u.display, window.RSBadges.list(Object.assign({}, u.flags, { verified: u.verified || !!(u.flags && u.flags.verified) }), "0.75em")),
           u.name ? el("div", { class: "un" }, "@" + u.name) : false,
+          P.alias ? el("div", { class: "un" }, t("Surnom") + " : " + P.alias) : false,
+          P.blocked ? el("span", { class: "ban2" }, t("Joueur bloqué")) : false,
           st.text ? el("div", { class: "stt " + st.cls }, st.text) : false,
           u.banned ? el("span", { class: "ban2" }, t("Compte banni")) : false),
-        el("div", { class: "acts" }, b, menu))));
+        P.renaming ? aliasForm() : el("div", { class: "acts" }, b, menu))));
     document.title = u.display + " - Roblox";
   }
   const draw = () => { if (!P || !P.user) return; drawHero(); };
@@ -255,7 +284,7 @@
     if (!P || !P.user || !P.user.name) return;
     try {
       const keep = Object.assign({}, snapAll);
-      keep[UID] = { t: Date.now(), d: { user: P.user, friends: P.friends, followers: P.followers, following: P.following, pres: P.pres, head: P.head, body: P.body, bg: P.bg, isFriend: P.isFriend, isFollowing: P.isFollowing, me: P.me } };
+      keep[UID] = { t: Date.now(), d: { user: P.user, friends: P.friends, followers: P.followers, following: P.following, pres: P.pres, head: P.head, body: P.body, bg: P.bg, isFriend: P.isFriend, isFollowing: P.isFollowing, blocked: P.blocked, alias: P.alias, me: P.me } };
       const ids = Object.keys(keep).sort((a, b) => keep[b].t - keep[a].t).slice(0, 40);
       snapAll = Object.fromEntries(ids.map((k) => [k, keep[k]]));
       chrome.storage.local.set({ profSnap: snapAll });

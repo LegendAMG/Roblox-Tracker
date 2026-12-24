@@ -1,6 +1,7 @@
 """Publie la version actuelle de l'extension : augmente le numéro de version, copie les fichiers, envoie sur GitHub et sur le lien secret.
 
 Usage : python -I publier.py "ce qui a changé"      (ou  python -I publier.py --lien  pour remettre en ligne sans changement)
+        python -I publier.py --connexion  (une fois : donne au dossier du lien sa propre connexion Cloudflare)
 Chez l'auteur, Chrome se recharge tout seul grâce au nouveau numéro ; chez les amis, le programme de mise à jour le télécharge.
 À ne lancer qu'une fois les contrôles passés : ce qui est publié s'installe automatiquement.
 """
@@ -39,7 +40,8 @@ def pack(path, items):
 def deploy():
     result = subprocess.run([shutil.which("wrangler"), "deploy"], cwd=LINK, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if result.returncode:
-        sys.exit("Mise en ligne impossible :\n" + (result.stdout + result.stderr)[-1500:])
+        hint = "\nLance : python -I publier.py --connexion" if "code: 10000" in result.stdout + result.stderr else ""
+        sys.exit("Mise en ligne impossible :\n" + (result.stdout + result.stderr)[-1500:] + hint)
     found = re.search(r"https://[a-z0-9.-]+\.workers\.dev", result.stdout)
     if not found:
         sys.exit("Adresse introuvable après la mise en ligne.")
@@ -80,7 +82,19 @@ def online():
     sys.exit("Le lien ne sert pas encore la nouvelle version.")
 
 
+def connect():
+    """Connexion Cloudflare réservée au dossier du lien : les autres connexions du PC ne la remplacent plus."""
+    wrangler = shutil.which("wrangler")
+    print("Dans la page qui s'ouvre, choisis le compte Cloudflare qui héberge le lien.")
+    subprocess.run([wrangler, "auth", "create", "amis"], cwd=LINK, check=True)
+    subprocess.run([wrangler, "auth", "activate", "amis", str(LINK)], cwd=LINK, check=True)
+    online()
+
+
 def main():
+    if sys.argv[1:] == ["--connexion"]:
+        connect()
+        return
     if sys.argv[1:] == ["--lien"]:
         online()
         return

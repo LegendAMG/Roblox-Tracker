@@ -45,6 +45,10 @@
     button.c.wait{opacity:.45;cursor:progress}
     .cell{position:relative;min-width:0}
     .x{all:unset;cursor:pointer;position:absolute;right:4px;top:4px;width:18px;height:18px;border-radius:9px;background:rgba(0,0,0,.75);color:#fff;font:700 12px/18px Arial;text-align:center;z-index:1}
+    .x.dots{width:24px;height:24px;border-radius:12px;line-height:22px;font-size:15px}.x.dots:hover{background:#335fff}
+    .pop{position:absolute;right:4px;top:30px;z-index:5;width:150px;padding:5px;background:var(--rs-bg,#232527);border:1px solid var(--rs-bd,#3a3d40);border-radius:12px;box-shadow:0 12px 28px rgba(0,0,0,.5)}
+    .pop[hidden]{display:none}.pop button{all:unset;box-sizing:border-box;display:block;width:100%;cursor:pointer;padding:8px 10px;border-radius:8px;font-weight:700;font-size:12.5px}
+    .pop button:hover,.pop button:focus-visible{background:var(--rs-hv2,#393b3d)}.pop button.ask{background:#e0443e;color:#fff}.pop input.q{width:100%;box-sizing:border-box;margin:0 0 4px}
     .x:hover,.x.ask{background:#e0443e}.x.ask{width:auto;padding:0 7px}.x:focus-visible{outline:2px solid #8fb0ff}
     .worn{display:flex;flex-wrap:wrap;gap:6px}
     .w{position:relative;width:52px;height:52px;border-radius:9px;background:var(--rs-hv,#2a2c2e);overflow:hidden}
@@ -210,18 +214,43 @@
       const list = el("div", { class: "grid" }), more = el("div", { class: "foot" });
       panel.replaceChildren(el("div", { class: "tools" }, name, save), list, more);
       const cell = (o) => {
-        const del = el("button", { class: "x", type: "button", title: t("Supprimer"), "aria-label": t("Supprimer") + " " + o.n, onclick: async () => {
-          if (!del.classList.contains("ask")) {
-            del.classList.add("ask"); del.textContent = t("Supprimer ?");
-            setTimeout(() => { del.classList.remove("ask"); del.textContent = "×"; }, 3000);
-            return;
-          }
-          if (await change({ type: "av:outfit:delete", id: o.id })) { outfits = outfits.filter((y) => y.id !== o.id); remember("av:outfits", { items: outfits, next: outNext }); box.remove(); }
-        } }, "×");
-        const box = el("div", { class: "cell" },
+        // « ⋯ » comme chez Roblox : mettre à jour, renommer, supprimer
+        const pop = el("div", { class: "pop" });
+        pop.hidden = true;
+        const sure = (label, run) => {
+          const b = el("button", { type: "button", onclick: () => {
+            if (!b.classList.contains("ask")) { b.classList.add("ask"); b.textContent = t("Confirmer ?"); return; }
+            pop.hidden = true; run();
+          } }, label);
+          return b;
+        };
+        const rename = () => {
+          const input = el("input", { class: "q", type: "text", maxlength: 25, value: o.n, "aria-label": t("Renommer") });
+          const ok = el("button", { type: "button", onclick: async () => {
+            const name = input.value.trim();
+            if (!name) return;
+            pop.hidden = true;
+            if (await change({ type: "av:outfit:rename", id: o.id, name })) { o.n = name; remember("av:outfits", { items: outfits, next: outNext }); paint(); }
+          } }, t("Enregistrer"));
+          input.addEventListener("keydown", (e) => { if (e.key === "Enter") ok.click(); });
+          pop.replaceChildren(input, ok);
+          input.focus(); input.select();
+        };
+        const open = () => {
+          if (!pop.hidden) { pop.hidden = true; return; }
+          pop.replaceChildren(
+            sure(t("Mettre à jour"), async () => { if (await change({ type: "av:outfit:update", id: o.id })) { say(t("Tenue mise à jour ✓")); loadOutfits(); } }),
+            el("button", { type: "button", onclick: rename }, t("Renommer")),
+            sure(t("Supprimer"), async () => {
+              if (await change({ type: "av:outfit:delete", id: o.id })) { outfits = outfits.filter((y) => y.id !== o.id); remember("av:outfits", { items: outfits, next: outNext }); box.remove(); }
+            }));
+          pop.hidden = false;
+        };
+        const dots = el("button", { class: "x dots", type: "button", title: t("Plus d'actions"), "aria-label": t("Plus d'actions") + " " + o.n, "aria-haspopup": "true", onclick: open }, "⋯");
+        const box = el("div", { class: "cell", onfocusout: (e) => { if (e.relatedTarget && !box.contains(e.relatedTarget)) pop.hidden = true; }, onkeydown: (e) => { if (e.key === "Escape") pop.hidden = true; } },
           el("button", { class: "c", type: "button", title: o.n, onclick: (e) => change({ type: "av:outfit:wear", id: o.id }, e.currentTarget) },
             el("span", { class: "im" }, okImg(o.i) ? el("img", { src: o.i, alt: "", loading: "lazy", decoding: "async" }) : false), el("b", {}, o.n)),
-          del);
+          dots, pop);
         return box;
       };
       function paint() {

@@ -31,6 +31,10 @@
     .gl a.b{justify-content:center;margin:10px 0 2px;padding:0 16px;min-height:38px;border-radius:10px;font-weight:800;font-size:12.5px;background:var(--rs-bg,#232527);border:1px solid var(--rs-bd,#3a3d40)}
     .tags{margin:8px 0 0}
     .nums{display:flex;flex-wrap:wrap;gap:28px;margin:10px 0 0}.nums small{display:block;color:var(--rs-mut,#9a9c9e);font-size:12px;font-weight:700}.nums b{font-size:17px;font-weight:800}
+    .gh>.more-menu{flex:none;position:relative;align-self:flex-start}.dots{font-size:18px;min-width:44px;justify-content:center}
+    .pop{position:absolute;right:0;top:calc(100% + 4px);z-index:20;min-width:230px;padding:6px;background:var(--rs-bg,#232527);border:1px solid var(--rs-bd,#3a3d40);border-radius:12px;box-shadow:0 12px 28px rgba(0,0,0,.5)}
+    .pop[hidden]{display:none}.pop a,.pop button{all:unset;box-sizing:border-box;display:block;width:100%;cursor:pointer;padding:9px 12px;border-radius:8px;font-weight:700;font-size:12.5px;color:var(--rs-fg,#f2f4f5)}
+    .pop a:hover,.pop button:hover,.pop a:focus-visible,.pop button:focus-visible{background:var(--rs-hv2,#393b3d)}.pop button.ask{background:#e0443e;color:#fff}
     .bio{margin:0 0 4px;max-width:760px}.bio.cut{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
     .lnk{all:unset;cursor:pointer;font-weight:800;font-size:13px;margin:0 0 12px;color:var(--rs-fg,#f2f4f5);text-decoration:underline}
     .gtabs{display:flex;gap:4px;margin:10px 0 16px;border-bottom:1px solid var(--rs-bd,#3a3d40)}
@@ -129,6 +133,7 @@
           el("div", { class: "tags" }, x.limited ? window.RSBadges.limited(x.unique) : false, x.units != null && x.limited ? el("span", { class: "tag" }, num(x.units) + " " + t("restants")) : false, x.owned ? el("span", { class: "tag" }, t("Tu le possèdes")) : false),
           el("div", { class: "acts" },
             x.owned && x.wearable ? el("button", { class: "b buy", type: "button", onclick: (e) => wear(e.currentTarget) }, t("Porter")) : false,
+            x.owned ? el("a", { class: "b", href: orig, title: t("Se fait sur la page de Roblox") }, t("Ajouter au profil") + " ↗") : false,
             x.buyable ? el("a", { class: "b" + (x.owned ? "" : " buy"), href: orig }, t("Acheter sur Roblox")) : false,
             x.buyable && x.raw && (x.price > 0 || x.lowest > 0) ? window.RSShop.toggle(ctx, x.raw, "b") : false,
             el("button", { class: "b", type: "button", onclick: (e) => { const b = e.currentTarget; navigator.clipboard.writeText(location.origin + location.pathname).then(() => { b.textContent = t("Lien copié ✓"); }, () => {}); } }, t("Copier le lien")),
@@ -212,7 +217,7 @@
     function home() {
       const x = data;
       pane.replaceChildren(
-        el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Annonces"))),
+        el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Annonces")), x.canShout ? [el("span", { class: "sp" }), el("a", { class: "b", href: orig }, t("Créer une annonce"))] : false),
           x.shout ? [el("div", { class: "txt" }, x.shout), el("div", { class: "by" }, x.shoutBy + (x.shoutAt ? " · " + day(x.shoutAt) : ""))] : el("div", { class: "by" }, t("Pas encore d'annonce."))),
         x.games.length ? el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Expériences"))), el("div", { class: "grid" }, x.games.map((g) => card("/games/" + g.p + "/" + slug(g.n), g.i, g.n, pct(g) + " · " + num(g.visits) + " " + t("visites"))))) : "",
         x.pay && x.pay.length ? el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Paiements"))),
@@ -267,6 +272,40 @@
       next(true);
     }
 
+    // « ⋯ » : les mêmes actions que chez Roblox, selon ton rôle
+    let menuNote = "";
+    function groupMenu() {
+      const x = data, pop = el("div", { class: "pop" });
+      pop.hidden = true;
+      const link = (label, href, out) => el("a", { href, target: out ? "_blank" : false, rel: out ? "noopener noreferrer" : false }, label);
+      const act = (label, kind, confirm, apply) => {
+        const b = el("button", { type: "button", onclick: async () => {
+          if (confirm && !b.classList.contains("ask")) { b.classList.add("ask"); b.textContent = t("Confirmer ?"); return; }
+          b.disabled = true;
+          const r = await send({ type: "page:gact", id, act: kind });
+          if (r.ok) { apply(); menuNote = ""; remember(key, data); } else menuNote = t("Roblox a refusé ce changement.") + why(r);
+          paint();
+          if (r.ok) loadMine();
+        } }, label);
+        return b;
+      };
+      pop.append(...[
+        x.manage ? link(t("Configurer la communauté"), "/communities/configure?id=" + id) : null,
+        x.member ? (x.primary
+          ? act(t("Retirer la communauté principale"), "unprimary", false, () => { data.primary = false; })
+          : act(t("Rendre principale"), "primary", false, () => { data.primary = true; })) : null,
+        x.member && x.rank !== 255 ? act(t("Quitter la communauté"), "leave", true, () => Object.assign(data, { member: false, primary: false, manage: false, canShout: false, role: "", rank: 0 })) : null,
+        x.rank === 255 ? link(t("Transférer le groupe") + " ↗", "https://create.roblox.com/dashboard/group/profile?activeTab=GroupProfileTab&groupId=" + id, true) : null,
+        x.rank === 255 ? link(t("Désactiver le groupe") + " ↗", "https://create.roblox.com/dashboard/group/profile?activeTab=GroupProfileTab&groupId=" + id, true) : null,
+        el("button", { type: "button", onclick: (e) => { const b = e.currentTarget; navigator.clipboard.writeText(location.origin + location.pathname).then(() => { b.textContent = t("Lien copié ✓"); }, () => {}); } }, t("Copier le lien")),
+        uid ? link(t("Signaler"), "/report-abuse/?targetId=" + id + "&submitterId=" + uid + "&abuseVector=group") : null,
+        link(t("Page Roblox complète"), orig),
+      ].filter(Boolean));
+      const btn = el("button", { class: "b dots", type: "button", title: t("Plus d'actions"), "aria-label": t("Plus d'actions"), "aria-haspopup": "true", onclick: () => { pop.hidden = !pop.hidden; } }, "⋯");
+      const wrap = el("div", { class: "more-menu", onfocusout: (e) => { if (e.relatedTarget && !wrap.contains(e.relatedTarget)) pop.hidden = true; }, onkeydown: (e) => { if (e.key === "Escape") pop.hidden = true; } }, btn, pop);
+      return wrap;
+    }
+
     function paint() {
       const x = data;
       document.title = x.n + " - Roblox";
@@ -278,7 +317,9 @@
           el("div", {}, el("h1", {}, x.n, x.verified ? window.RSBadges.one("verified", "0.75em") : false, x.rank === 255 ? window.RSBadges.one("owner", "0.75em") : false),
             el("div", { class: "by" }, x.ownerId ? [t("Par") + " ", el("a", { href: "/users/" + x.ownerId + "/profile" }, x.owner)] : ""),
             el("div", { class: "tags" }, el("span", { class: "tag" }, num(x.members) + " " + t("membres")), el("span", { class: "tag" }, x.open ? t("Ouverte à tous") : t("Sur demande")), x.role ? el("span", { class: "tag" }, x.role) : false)),
-          x.role ? false : el("a", { class: "b buy", href: orig }, t("Rejoindre sur Roblox"))),
+          x.role ? false : el("a", { class: "b buy", href: orig }, t("Rejoindre sur Roblox")),
+          groupMenu()),
+        menuNote ? el("div", { class: "note err", role: "status" }, menuNote) : "",
         bioEl, long ? el("button", { class: "lnk", type: "button", onclick: () => { more = !more; paint(); } }, more ? t("moins") : t("plus")) : "",
         tabBar, pane);
       show();
