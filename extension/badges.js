@@ -12,9 +12,31 @@
     owner: ['<path d="M3 8.500 7.500 12 12 5l4.500 7L21 8.500 19.200 18H4.800z" fill="#ffc83d" stroke="#8a6400" stroke-width="1" stroke-linejoin="round"/>', "Propriétaire", "Owner"],
   };
   const tip = (k) => { const d = DRAW[k]; return window.RS && RS.lang && RS.lang() === "en" ? d[2] : d[1]; };
+  // les badges que Roblox a dans sa feuille de style : on affiche les siens, le dessin ci-dessous ne sert qu'en attendant
+  const REAL = { premium: ["filled-premium"], plus: ["regular-roblox-plus"], verified: ["filled-verified-backplate", "filled-verified-check"] };
+  function real(kind, size) {
+    const names = REAL[kind], I = window.RSIcons;
+    if (!names || !I || !names.every((n) => I.has(n))) { if (names && I) names.forEach((n) => I.make(n)); return null; }
+    const box = size || "1em", e = document.createElement("span");
+    e.setAttribute("class", "rsb rsb-" + kind);
+    e.setAttribute("role", "img");
+    e.setAttribute("aria-label", tip(kind));
+    e.title = tip(kind);
+    e.setAttribute("style", "display:inline-block;position:relative;vertical-align:-0.12em;margin-left:0.25em;flex:none;width:" + box + ";height:" + box);
+    names.forEach((n, i) => {
+      const layer = I.make(n, "100%");
+      layer.style.position = "absolute"; layer.style.left = layer.style.top = "0"; layer.style.width = layer.style.height = "100%";
+      // le vérifié de Roblox : une pastille bleue et sa coche blanche
+      if (kind === "verified") layer.style.color = i ? "#fff" : "#0066ff";
+      e.append(layer);
+    });
+    return e;
+  }
   function one(kind, size) {
     const d = DRAW[kind];
     if (!d) return null;
+    const own = real(kind, size);
+    if (own) return own;
     const s = document.createElementNS(NS, "svg");
     s.setAttribute("viewBox", "0 0 24 24");
     s.setAttribute("width", size || "1em");

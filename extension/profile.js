@@ -664,7 +664,7 @@
     const link = (href, cls, kids) => el("a", { class: "sit " + cls, href }, ...kids);
     const out = [];
     if (sec.store && sec.store.length) out.push(card("store", "🛍", t("Boutique"), sec.store.length, sec.store, (x) =>
-      link((x.bundle ? "/bundles/" : "/catalog/") + x.id, "", [el("span", { class: "sph" }, x.thumb ? el("img", { src: x.thumb, alt: "", loading: "lazy" }) : ""), el("b", { title: x.name }, x.name), el("span", { class: "pr" }, x.price === 0 ? t("Gratuit") : x.price != null ? num(x.price) + " R$" : t("Hors vente"))])));
+      link((x.bundle ? "/bundles/" : "/catalog/") + x.id, "", [el("span", { class: "sph" }, x.thumb ? el("img", { src: x.thumb, alt: "", loading: "lazy" }) : ""), el("b", { title: x.name }, x.name), el("span", { class: "pr" }, x.price === 0 ? t("Gratuit") : x.price != null ? window.RSIcons.robux(num(x.price) + " R$") : t("Hors vente"))])));
     if (sec.fav && sec.fav.items.length) out.push(card("fav", "★", t("Jeux favoris"), sec.fav.more ? sec.fav.items.length + "+" : sec.fav.items.length, sec.fav.items, (x) =>
       link("/games/" + (x.place || x.id), "", [el("span", { class: "sph" }, x.thumb ? el("img", { src: x.thumb, alt: "", loading: "lazy" }) : ""), el("b", { title: x.name }, x.name)])));
     if (sec.coll && sec.coll.length) out.push(card("coll", "◆", "Collections", sec.coll.length, sec.coll, (x) =>

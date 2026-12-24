@@ -72,15 +72,15 @@
         if (!r.ok || extraFor !== key) return;
         const stat = (label, v) => el("div", {}, el("small", {}, label), el("b", {}, v));
         market.replaceChildren(el("div", { class: "sec" }, window.RSShop.chart(ctx, r),
-          el("div", { class: "nums" }, stat(t("Quantité vendue"), r.sold ? num(r.sold) : "—"), stat(t("Prix d'origine"), r.original != null ? "R$ " + num(r.original) : t("Indisponible")), stat(t("Prix moyen"), r.average ? "R$ " + num(r.average) : "—"))),
+          el("div", { class: "nums" }, stat(t("Quantité vendue"), r.sold ? num(r.sold) : "—"), stat(t("Prix d'origine"), r.original != null ? window.RSIcons.robux("R$ " + num(r.original)) : t("Indisponible")), stat(t("Prix moyen"), r.average ? window.RSIcons.robux("R$ " + num(r.average)) : "—"))),
           el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Revendeurs"))),
-            r.sellers.length ? el("div", { class: "pay" }, r.sellers.map((s) => el("a", { href: orig }, el("span", {}, el("b", {}, s.n, s.verified ? window.RSBadges.one("verified") : false), el("small", {}, s.serial ? "#" + num(s.serial) : "")), el("em", {}, "R$ " + num(s.price)), el("i", { style: "width:auto;height:auto;border-radius:0;background:none;font-style:normal;font-weight:800;font-size:12.5px" }, t("Acheter sur Roblox")))))
+            r.sellers.length ? el("div", { class: "pay" }, r.sellers.map((s) => el("a", { href: orig }, el("span", {}, el("b", {}, s.n, s.verified ? window.RSBadges.one("verified") : false), el("small", {}, s.serial ? "#" + num(s.serial) : "")), el("em", {}, window.RSIcons.robux("R$ " + num(s.price))), el("i", { style: "width:auto;height:auto;border-radius:0;background:none;font-style:normal;font-weight:800;font-size:12.5px" }, t("Acheter sur Roblox")))))
               : el("small", {}, t("Aucun revendeur visible pour le moment."))));
       });
       if (x.assetType) send({ type: "page:recs", id, assetType: x.assetType }).then((r) => {
         if (!r.ok || extraFor !== key || !r.items.length) return;
         recs.replaceChildren(el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Recommandations"))),
-          el("div", { class: "grid" }, r.items.map((p) => card("/catalog/" + p.id + "/" + slug(p.n), p.i, p.n, p.creator ? [p.creator, p.verified ? window.RSBadges.one("verified") : false] : "", { price: p.price === 0 ? t("Gratuit") : p.price > 0 ? "R$ " + num(p.price) : t("Hors vente") })))));
+          el("div", { class: "grid" }, r.items.map((p) => card("/catalog/" + p.id + "/" + slug(p.n), p.i, p.n, p.creator ? [p.creator, p.verified ? window.RSBadges.one("verified") : false] : "", { price: p.price === 0 ? t("Gratuit") : p.price > 0 ? window.RSIcons.robux("R$ " + num(p.price)) : t("Hors vente") })))));
       });
     }
     const { body, send, el, okImg, empty, why, recall, remember, done, num, slug, orig } = ctx;
@@ -118,7 +118,7 @@
     }
     function paint() {
       const x = data;
-      const price = x.limited && x.lowest > 0 ? t("À partir de") + " R$ " + num(x.lowest) : x.price === 0 ? t("Gratuit") : x.price > 0 ? "R$ " + num(x.price) : t("Hors vente");
+      const price = x.limited && x.lowest > 0 ? window.RSIcons.robux(t("À partir de") + " R$ " + num(x.lowest)) : x.price === 0 ? t("Gratuit") : x.price > 0 ? window.RSIcons.robux("R$ " + num(x.price)) : t("Hors vente");
       const creator = x.creatorId ? el("a", { href: x.creatorGroup ? "/communities/" + x.creatorId + "/" + slug(x.creator) : "/users/" + x.creatorId + "/profile" }, x.creator) : x.creator;
       const img = showMe ? onMe : x.i;
       note = el("div", { class: "note", role: "status" });
@@ -137,7 +137,7 @@
             x.buyable ? el("a", { class: "b" + (x.owned ? "" : " buy"), href: orig }, t("Acheter sur Roblox")) : false,
             x.buyable && x.raw && (x.price > 0 || x.lowest > 0) ? window.RSShop.toggle(ctx, x.raw, "b") : false,
             el("button", { class: "b", type: "button", onclick: (e) => { const b = e.currentTarget; navigator.clipboard.writeText(location.origin + location.pathname).then(() => { b.textContent = t("Lien copié ✓"); }, () => {}); } }, t("Copier le lien")),
-            el("button", { class: "b" + (x.fav ? " on" : ""), type: "button", "aria-pressed": x.fav ? "true" : "false", onclick: favorite }, (x.fav ? "★ " : "☆ ") + num(x.favorites)),
+            el("button", { class: "b" + (x.fav ? " on" : ""), type: "button", "aria-pressed": x.fav ? "true" : "false", onclick: favorite }, window.RSIcons.make(x.fav ? "filled-star" : "regular-star", "17px", document.createTextNode(x.fav ? "★" : "☆")), " " + num(x.favorites)),
             el("a", { class: "b", href: "/my/avatar" }, "Avatar")),
           note,
           x.desc ? el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Description"))), el("div", { class: "txt" }, x.desc)) : "",
@@ -233,7 +233,7 @@
       const grid = el("div", { class: "grid" }), foot = el("div"), sec = el("div", { class: "sec" }, el("div", { class: "hd" }, el("h2", {}, t("Boutique"))), grid, foot);
       pane.replaceChildren(sec);
       let cursor = "", busy = false;
-      const price = (x) => (x.price === 0 ? t("Gratuit") : x.price == null ? t("Hors vente") : "R$ " + num(x.price));
+      const price = (x) => (x.price === 0 ? t("Gratuit") : x.price == null ? t("Hors vente") : window.RSIcons.robux("R$ " + num(x.price)));
       async function next() {
         if (busy) return;
         busy = true; foot.replaceChildren(el("div", { class: "by" }, t("Chargement…")));
@@ -301,7 +301,7 @@
         uid ? link(t("Signaler"), "/report-abuse/?targetId=" + id + "&submitterId=" + uid + "&abuseVector=group") : null,
         link(t("Page Roblox complète"), orig),
       ].filter(Boolean));
-      const btn = el("button", { class: "b dots", type: "button", title: t("Plus d'actions"), "aria-label": t("Plus d'actions"), "aria-haspopup": "true", onclick: () => { pop.hidden = !pop.hidden; } }, "⋯");
+      const btn = el("button", { class: "b dots", type: "button", title: t("Plus d'actions"), "aria-label": t("Plus d'actions"), "aria-haspopup": "true", onclick: () => { pop.hidden = !pop.hidden; } }, window.RSIcons.make("regular-three-dots-horizontal", "20px", document.createTextNode("⋯")));
       const wrap = el("div", { class: "more-menu", onfocusout: (e) => { if (e.relatedTarget && !wrap.contains(e.relatedTarget)) pop.hidden = true; }, onkeydown: (e) => { if (e.key === "Escape") pop.hidden = true; } }, btn, pop);
       return wrap;
     }

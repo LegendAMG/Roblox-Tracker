@@ -238,7 +238,7 @@
       recents.replaceChildren(...(list.length ? [el("small", { class: "mut" }, t("Récent") + " :")] : []), ...list.map((w) => el("button", { class: "b", type: "button", onclick: () => { input.value = w; q.keyword = w; search(); } }, w)));
     }
 
-    const price = (x) => (x.price === 0 ? t("Gratuit") : x.price == null ? t("Hors vente") : "R$ " + num(x.price));
+    const price = (x) => (x.price === 0 ? t("Gratuit") : x.price == null ? t("Hors vente") : window.RSIcons.robux("R$ " + num(x.price)));
     const withCart = (x, node) => (x.price > 0 && x.raw ? el("div", { class: "cell" }, node, window.RSShop.toggle(ctxShop, x.raw, "add")) : node);
     const cardOf0 = (x) => card((x.bundle ? "/bundles/" : "/catalog/") + x.id + "/" + slug(x.n), x.i, x.n, x.creator ? [x.creator, x.verified ? window.RSBadges.one("verified") : false] : "", { price: price(x), limited: x.limited, unique: x.u, cls: "item-card-link" });
     function chips() {
@@ -355,7 +355,7 @@
       el("div", { class: "side" }, menu, el("div", { class: "main" }, chips, grid, foot, sentinel)));
 
     const cardOf = (x) => card((x.kind === "pass" ? "/game-pass/" : x.kind === "badge" ? "/badges/" : x.kind === "bundle" ? "/bundles/" : x.kind === "place" ? "/games/" : "/catalog/") + x.id + "/" + slug(x.n), x.i, x.n,
-      x.creator || "", { price: x.price === 0 ? t("Gratuit") : x.price > 0 ? "R$ " + num(x.price) : null, tag: x.serial ? "#" + x.serial : "" });
+      x.creator || "", { price: x.price === 0 ? t("Gratuit") : x.price > 0 ? window.RSIcons.robux("R$ " + num(x.price)) : null, tag: x.serial ? "#" + x.serial : "" });
     const match = (x) => !filter || x.n.toLowerCase().includes(filter);
     function paint() {
       grid.replaceChildren(...items.filter(match).map(cardOf));

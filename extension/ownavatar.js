@@ -246,7 +246,7 @@
             }));
           pop.hidden = false;
         };
-        const dots = el("button", { class: "x dots", type: "button", title: t("Plus d'actions"), "aria-label": t("Plus d'actions") + " " + o.n, "aria-haspopup": "true", onclick: open }, "⋯");
+        const dots = el("button", { class: "x dots", type: "button", title: t("Plus d'actions"), "aria-label": t("Plus d'actions") + " " + o.n, "aria-haspopup": "true", onclick: open }, window.RSIcons.make("regular-three-dots-horizontal", "14px", document.createTextNode("⋯")));
         const box = el("div", { class: "cell", onfocusout: (e) => { if (e.relatedTarget && !box.contains(e.relatedTarget)) pop.hidden = true; }, onkeydown: (e) => { if (e.key === "Escape") pop.hidden = true; } },
           el("button", { class: "c", type: "button", title: o.n, onclick: (e) => change({ type: "av:outfit:wear", id: o.id }, e.currentTarget) },
             el("span", { class: "im" }, okImg(o.i) ? el("img", { src: o.i, alt: "", loading: "lazy", decoding: "async" }) : false), el("b", {}, o.n)),

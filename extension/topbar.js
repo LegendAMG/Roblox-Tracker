@@ -159,7 +159,7 @@
     }
     ui.input = el("input", { type: "search", "aria-label": t("Rechercher"), placeholder: t("Rechercher"), autocomplete: "off", spellcheck: "false",
       oninput: () => { term = ui.input.value.trim().slice(0, 40); ask(); }, onkeydown: onKey, onfocus: () => drawDrop(), onblur: () => setTimeout(drawDrop, 180) });
-    ui.search = el("div", { class: "srch", hidden: true }, svg(ICO.search), ui.input);
+    ui.search = el("div", { class: "srch", hidden: true }, window.RSIcons.make("regular-magnifying-glass", "17px", svg(ICO.search)), ui.input);
     ui.drop = el("div", { class: "drop", hidden: true, onmousedown: (e) => e.preventDefault() });
     layer.append(ui.search, ui.drop);
     root.append(el("style", {}, CSS), layer);
@@ -182,9 +182,9 @@
       e.setAttribute("aria-label", "Roblox");
       e.replaceChildren(C.logo && C.logo.bg && C.logo.bg !== "none" ? i : el("b", {}, "ROBLOX"));
     } else if (key === "account") e.replaceChildren(okImg(data.head) ? el("img", { class: "av", src: data.head, alt: "" }) : el("i", { class: "av" }), el("span", {}, data.text || "", window.RSBadges.list(myFlags())));
-    else if (key === "bell") e.replaceChildren(svg(ICO.bell), data.text ? el("span", { class: "n" }, data.text) : "");
-    else if (key === "rbx") e.replaceChildren(svg(ICO.rbx), el("span", {}, data.text || ""));
-    else if (key === "gear") e.replaceChildren(svg(ICO.gear));
+    else if (key === "bell") e.replaceChildren(window.RSIcons.make("regular-bell", "21px", svg(ICO.bell)), data.text ? el("span", { class: "n" }, data.text) : "");
+    else if (key === "rbx") e.replaceChildren(window.RSIcons.make("regular-robux", "21px", svg(ICO.rbx)), el("span", {}, data.text || ""));
+    else if (key === "gear") e.replaceChildren(window.RSIcons.make("regular-gear", "21px", svg(ICO.gear)));
     else {
       e.textContent = data.text || "";
       const here = location.pathname;

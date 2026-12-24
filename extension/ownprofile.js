@@ -237,7 +237,7 @@
       el("button", { type: "button", onclick: copy(location.origin + "/users/" + UID + "/profile", t("Lien copié ✓")) }, t("Copier le lien")),
       el("button", { type: "button", onclick: copy(String(UID), t("ID copié : ") + UID) }, t("Copier l'ID")),
       el("a", { href: origUrl() }, t("Page Roblox d'origine")));
-    const more = el("button", { class: "b ic", type: "button", title: "…", "aria-label": "…", onclick: (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; } }, svg(ICO.more));
+    const more = el("button", { class: "b ic", type: "button", title: "…", "aria-label": "…", onclick: (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; } }, window.RSIcons.make("regular-three-dots-horizontal", "17px", svg(ICO.more)));
     const b = [];
     if (!isMe && P.me && !P.ex) b.push(el("span", { class: "b", style: "opacity:.45;min-width:150px;justify-content:center" }, "…"));
     else if (!isMe && P.me) {

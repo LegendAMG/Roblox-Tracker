@@ -103,8 +103,8 @@
       if (!row.classList.contains("on")) return;
       if (!r.ok) { panel.replaceChildren(failed(ctx, t("Cet échange n'a pas pu être chargé."), r, () => open(x, row))); return; }
       const side = (o) => el("div", {}, el("h2", {}, o.mine ? t("Tu donnes") : t("Tu reçois")),
-        el("div", { class: "mut" }, t("Valeur") + " : R$ " + num(o.value) + (o.robux ? " + " + num(o.robux) + " Robux" : "")),
-        el("div", { class: "grid" }, o.items.map((i) => card(i.id ? "/catalog/" + i.id + "/" + slug(i.n) : "#", i.i, i.n, i.rap ? "RAP R$ " + num(i.rap) : "", { limited: true }))));
+        el("div", { class: "mut" }, window.RSIcons.robux(t("Valeur") + " : R$ " + num(o.value) + (o.robux ? " + " + num(o.robux) + " Robux" : ""))),
+        el("div", { class: "grid" }, o.items.map((i) => card(i.id ? "/catalog/" + i.id + "/" + slug(i.n) : "#", i.i, i.n, i.rap ? window.RSIcons.robux("RAP R$ " + num(i.rap)) : "", { limited: true }))));
       const give = r.offers.find((o) => o.mine) || r.offers[0], get = r.offers.find((o) => o !== give);
       panel.replaceChildren(el("h2", {}, x.n, x.v ? badge("verified") : false),
         el("div", { class: "mut" }, (TRADE_STATUS[x.status] ? t(TRADE_STATUS[x.status]) : x.status) + " · " + day(x.created, true)),
@@ -144,7 +144,7 @@
       const mine = ++tokenSum;
       const r = await send({ type: "page:txsum", span });
       if (mine !== tokenSum || !r.ok) return;
-      const box = (label, v) => el("div", { class: "st" }, el("small", {}, label), el("b", {}, num(v) + " R$"));
+      const box = (label, v) => el("div", { class: "st" }, el("small", {}, label), el("b", {}, window.RSIcons.robux(num(v) + " R$")));
       sums.replaceChildren(box(t("Ventes"), r.sales), box(t("Achats"), r.purchases), box(t("Paiements de communauté"), r.group), box(t("Robux achetés"), r.bought), box(t("Commissions"), r.affiliate), box(t("Allocations"), r.stipend));
     }
     const link = (x) => (x.itemType === "Asset" || x.itemType === "Bundle" ? (x.itemType === "Bundle" ? "/bundles/" : "/catalog/") + x.itemId + "/" + slug(x.name) : x.itemType === "GamePass" ? "/game-pass/" + x.itemId : x.itemType === "Place" ? "/games/" + x.itemId : "");
@@ -153,7 +153,7 @@
       const who = x.agentId ? el("a", { href: (x.agentType === "Group" ? "/communities/" : "/users/") + x.agentId + (x.agentType === "Group" ? "/x" : "/profile") }, x.agent) : x.agent;
       return el("div", { class: "r" }, avatarImg(ctx, x.i),
         el("span", { class: "m" }, el("b", {}, href ? el("a", { href }, x.name || t("Robux")) : x.name || t("Robux")), el("small", {}, who, x.place ? " · " + x.place : "", " · " + day(x.created, true), x.pending ? " · " + t("En attente") : "")),
-        el("em", {}, (x.amount > 0 ? "+" : "") + num(x.amount) + " R$"));
+        el("em", {}, window.RSIcons.robux((x.amount > 0 ? "+" : "") + num(x.amount) + " R$")));
     }
     async function load(fresh) {
       const mine = fresh ? ++token : token;
@@ -239,7 +239,7 @@
             el("div", { class: "stats" }, stat(t("Rareté"), x.rate != null ? (Math.round(x.rate * 1000) / 10) + " %" : "—"), stat(t("Obtenu au total"), num(x.total)), stat(t("Obtenu hier"), num(x.yesterday)), stat(t("Créé le"), day(x.created))),
             el("div", { class: "price" }, x.owned ? t("Tu l'as") + (x.awarded ? " · " + day(x.awarded) : "") + " ✓" : t("Tu ne l'as pas encore")), game]
         : [el("h1", {}, x.n), el("div", { class: "mut" }, x.creatorId ? [t("Par") + " ", el("a", { href: (x.creatorGroup ? "/communities/" : "/users/") + x.creatorId + (x.creatorGroup ? "/x" : "/profile") }, x.creator), x.verified ? badge("verified") : false] : ""),
-            el("div", { class: "price" }, x.owned ? t("Tu l'as") + " ✓" : x.sale ? (x.price > 0 ? "R$ " + num(x.price) : t("Gratuit")) : t("Hors vente")),
+            el("div", { class: "price" }, x.owned ? t("Tu l'as") + " ✓" : x.sale ? (x.price > 0 ? window.RSIcons.robux("R$ " + num(x.price)) : t("Gratuit")) : t("Hors vente")),
             x.owned || !x.sale ? false : el("a", { class: "b buy", href: orig }, t("Acheter sur Roblox")),
             el("div", { class: "body" }, x.desc || t("Pas encore de description.")), game];
       box.replaceChildren(el("div", { class: "one" }, art, el("div", {}, right)));

@@ -39,6 +39,10 @@
     dot: '<circle cx="12" cy="12" r="7"/>',
     chev: '<path d="m7 10 5 5 5-5"/>',
   };
+  // le nom de l'icône que Roblox met devant la même entrée
+  const NAMES = { "/home": "house", "/users/profile": "person", "/plus": "roblox-plus", "/my/messages": "speech-bubble-align-center", "/users/friends": "two-people",
+    "/my/avatar": "person-standing", "/users/inventory": "backpack", "/sandbox": "ropro-sandbox", "/trades": "hand-two-arrows-horizontal", "/communities": "three-people",
+    "/themes": "ropro-themes", news: "fountain-pen-nib", store: "building-store", "/giftcards-us": "gift-card" };
   function iconKey(it) {
     const p = it.h ? pathOf(it.h) : "";
     if (/blog\.roblox/.test(p)) return "news";
@@ -103,7 +107,9 @@
     return [...orig.querySelectorAll("nav li")].map((li) => li.querySelector("a,button,[role=button]")).find((e) => e && labelOf(e.closest("li")).l === it.l) || null;
   }
   function item(it, meId) {
-    const kids = [svg(iconKey(it)), el("span", { class: "l" }, it.l), it.b ? el("b", { class: "n" }, it.b) : ""];
+    const key = iconKey(it), drawn = svg(key);
+    drawn.style.width = drawn.style.height = "100%";
+    const kids = [NAMES[key] ? window.RSIcons.make("regular-" + NAMES[key], "23px", drawn) : svg(key), el("span", { class: "l" }, it.l), it.b ? el("b", { class: "n" }, it.b) : ""];
     if (it.btn || !it.h) return el("button", { type: "button", onclick: () => { const r = realOf(it); if (r) r.click(); } }, kids);
     const forward = iconKey(it) === "dot" || iconKey(it) === "/themes" || iconKey(it) === "/sandbox";
     return el("a", { href: it.h, class: current(it, meId) ? "on" : false, "aria-current": current(it, meId) ? "page" : false, onclick: (ev) => {

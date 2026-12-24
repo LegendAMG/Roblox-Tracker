@@ -248,8 +248,17 @@
     act("vote", up, () => { ME.vote = up; if (was === true) G.up--; if (was === false) G.down--; if (up) G.up++; else G.down++; }, () => { ME.vote = was; G.up = u0; G.down = d0; });
   }
 
+  // les icônes que Roblox met sur les mêmes boutons
+  function actIcon(icon, on) {
+    const name = icon === ICO.star ? (on ? "filled-star" : "regular-star") : icon === ICO.bell ? "regular-bell" : "filled-thumb-up";
+    const drawn = svg(icon);
+    drawn.style.width = drawn.style.height = "100%";
+    const n = window.RSIcons.make(name, "19px", drawn);
+    if (icon === ICO.dislike && window.RSIcons.has(name)) n.style.transform = "rotate(180deg)";
+    return n;
+  }
   function actButton(cls, on, icon, label, title, onclick, disabled) {
-    return el("button", { type: "button", class: "act " + cls + (on ? " on" : ""), title: title || label, "aria-pressed": on ? "true" : "false", disabled: disabled ? "disabled" : false, onclick }, svg(icon), el("span", {}, label));
+    return el("button", { type: "button", class: "act " + cls + (on ? " on" : ""), title: title || label, "aria-pressed": on ? "true" : "false", disabled: disabled ? "disabled" : false, onclick }, actIcon(icon, on), el("span", {}, label));
   }
 
   function drawSide() {
@@ -317,7 +326,7 @@
     if (!MORE) return [el("div", { class: "card sec" }, el("div", { class: "note" }, t("Chargement…")))];
     const sale = MORE.passes.filter((p) => p.sale || p.owned);
     return [el("div", { class: "card sec" }, el("h3", {}, t("Passes"), el("small", {}, sale.length)),
-      sale.length ? el("div", { class: "grid" }, sale.map((p) => item("/game-pass/" + p.id + "/-", p.i, p.n, p.owned ? t("Possédé") : p.price != null ? "R$ " + Number(p.price).toLocaleString() : t("Gratuit"), p.owned ? "ok" : ""))) : el("div", { class: "note" }, t("Ce jeu ne vend aucun passe.")),
+      sale.length ? el("div", { class: "grid" }, sale.map((p) => item("/game-pass/" + p.id + "/-", p.i, p.n, p.owned ? t("Possédé") : p.price != null ? window.RSIcons.robux("R$ " + Number(p.price).toLocaleString()) : t("Gratuit"), p.owned ? "ok" : ""))) : el("div", { class: "note" }, t("Ce jeu ne vend aucun passe.")),
       el("div", { class: "foot" }, el("button", { type: "button", class: "btn", onclick: () => toRoblox("#!/store") }, t("Boutique complète sur Roblox"))))];
   }
 

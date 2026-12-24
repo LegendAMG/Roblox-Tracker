@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Roblox Tracker",
-  "version": "1.0.22",
+  "version": "1.0.23",
   "description": "Tracks friends, following, followers, badges, presence and games (and who they play with), plus Online Status / Show current game shortcuts, multi-account switcher, pending Robux and a live 3D avatar preview in the Roblox site.",
   "permissions": [
     "storage",
@@ -33,6 +33,7 @@
       ],
       "js": [
         "i18n.js",
+        "icons.js",
         "badges.js",
         "themefix.js",
         "smooth.js",

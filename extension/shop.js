@@ -75,7 +75,7 @@
   // bouton « panier » et sa fenêtre
   function cartButton(ctx) {
     const { el, uid, num, slug, okImg, send } = ctx;
-    const count = el("i", {}), btn = el("button", { class: "b cartbtn", type: "button", "aria-expanded": "false" }, t("Panier"), count);
+    const count = el("i", {}), btn = el("button", { class: "b cartbtn", type: "button", "aria-expanded": "false" }, window.RSIcons.make("regular-shopping-basket", "17px"), t("Panier"), count);
     const holder = el("span", { style: "display:contents" }, btn);
     let panel = null, icons = {};
     const close = () => { if (panel) panel.remove(); panel = null; btn.setAttribute("aria-expanded", "false"); };
@@ -88,12 +88,12 @@
       const rows = list.map((x) => {
         const d = (c.itemDetails || {})[x.itemId], key = x.itemType + x.itemId;
         return el("div", { class: "it2" }, okImg(icons[key]) ? el("img", { src: icons[key], alt: "" }) : el("u"),
-          el("span", {}, el("a", { href: (x.itemType === "Bundle" ? "/bundles/" : "/catalog/") + x.itemId + "/" + slug(x.itemName || "x") }, x.itemName || String(x.itemId)), el("small", {}, d ? "R$ " + num(priceOf(d)) : "")),
+          el("span", {}, el("a", { href: (x.itemType === "Bundle" ? "/bundles/" : "/catalog/") + x.itemId + "/" + slug(x.itemName || "x") }, x.itemName || String(x.itemId)), el("small", {}, d ? window.RSIcons.robux("R$ " + num(priceOf(d))) : "")),
           el("button", { class: "b", type: "button", "aria-label": t("Retirer") + " " + x.itemName, onclick: () => remove(uid, x.itemType, x.itemId) }, "×"));
       });
       panel.replaceChildren(el("h2", {}, t("Panier") + " (" + list.length + ")", el("button", { class: "b", type: "button", onclick: close }, t("Fermer"))),
         el("div", { class: "l" }, rows.length ? rows : el("small", {}, t("Ton panier est vide."))),
-        list.length ? el("div", { class: "tot" }, el("span", {}, t("Total")), el("span", {}, "R$ " + num(c.totalPrice || 0))) : false,
+        list.length ? el("div", { class: "tot" }, el("span", {}, t("Total")), el("span", {}, window.RSIcons.robux("R$ " + num(c.totalPrice || 0)))) : false,
         list.length ? el("a", { class: "b buy", href: "/catalog?rs=orig#rscart" }, t("Acheter sur Roblox")) : false);
     }
     async function pictures() {
